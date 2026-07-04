@@ -59,7 +59,7 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
         />
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-3.5">
+      <div className="bg-surface border border-gray-200 rounded-xl p-3.5">
 
         <div className="grid grid-cols-7 gap-[2px] sm:gap-[3px]">
           {DAYS.map(d => (
@@ -100,10 +100,10 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
       {selectedDate && popoverPos && byDate[selectedDate] && (
         <div
           ref={popoverRef}
-          className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-xl p-4 w-[280px] -translate-x-1/2"
+          className="fixed z-50 bg-surface border border-gray-200 rounded-xl shadow-xl p-4 w-[280px] -translate-x-1/2"
           style={{ top: popoverPos.top, left: popoverPos.left }}
         >
-          <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 rotate-45 w-[10px] h-[10px] bg-white border-l border-t border-gray-200" />
+          <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 rotate-45 w-[10px] h-[10px] bg-surface border-l border-t border-gray-200" />
           <h3 className="text-sm font-light text-gray-900 mb-2.5">
             {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}
           </h3>

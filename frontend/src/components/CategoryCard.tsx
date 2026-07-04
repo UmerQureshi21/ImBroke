@@ -38,7 +38,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
 
   return (
     <div
-      className={`bg-white border rounded-xl p-5 cursor-pointer transition-all ${
+      className={`bg-surface border rounded-xl p-5 cursor-pointer transition-all ${
         expanded
           ? 'border-green-400 col-span-full'
           : 'border-gray-200 hover:border-green-300 hover:shadow-sm'
@@ -110,7 +110,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                       onClick={e => e.stopPropagation()}
                       onChange={e => handleCategoryChange(t.id, e.target.value)}
                       onBlur={() => setEditingId(null)}
-                      className="text-xs border border-green-400 rounded-md px-1.5 py-1 focus:outline-none bg-white text-gray-700 cursor-pointer"
+                      className="text-xs border border-green-400 rounded-md px-1.5 py-1 focus:outline-none bg-surface text-gray-700 cursor-pointer"
                     >
                       {categories.map(c => (
                         <option key={c} value={c}>{c}</option>
