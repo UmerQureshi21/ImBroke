@@ -10,6 +10,7 @@ import Calendar from './components/Calendar'
 import ManualEntry from './components/ManualEntry'
 import MonthNav from './components/MonthNav'
 import SpendingPieChart from './components/SpendingPieChart'
+import { useCategoryColors, DEFAULT_PALETTE } from './hooks/useCategoryColors'
 
 export default function App() {
   const { logout, userName } = useAuth()
@@ -22,6 +23,12 @@ export default function App() {
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'daily'>('overview')
+  const { overrides, setColor } = useCategoryColors()
+
+  const categoryColorMap: Record<string, string> = {}
+  ;[...categories].sort().forEach((cat, i) => {
+    categoryColorMap[cat] = overrides[cat] ?? DEFAULT_PALETTE[i % DEFAULT_PALETTE.length]
+  })
 
   const fetchTransactions = async () => {
     const res = await apiFetch('/transactions')
@@ -138,7 +145,7 @@ export default function App() {
         )}
       </header>
 
-      <CategorySettings categories={categories} budgets={budgets} onRefresh={refreshSettings} />
+      <CategorySettings categories={categories} budgets={budgets} categoryColors={categoryColorMap} onColorChange={setColor} onRefresh={refreshSettings} />
       <ManualEntry categories={categories} onSave={fetchTransactions} />
       {/* <UploadZone onUpload={handleUpload} uploading={uploading} message={message} uploadsRemaining={uploadsRemaining} /> */}
 
@@ -192,7 +199,7 @@ export default function App() {
                 </div>
               </section>
 
-              <SpendingPieChart byCategory={byCategory} totalSpend={totalSpend} />
+              <SpendingPieChart byCategory={byCategory} totalSpend={totalSpend} categoryColors={categoryColorMap} />
             </>
           )}
 

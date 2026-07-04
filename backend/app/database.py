@@ -1,8 +1,13 @@
 import contextlib
 import os
+import threading
 
 import psycopg2
 import psycopg2.extras
+import psycopg2.pool
+
+_pool: psycopg2.pool.ThreadedConnectionPool | None = None
+_pool_lock = threading.Lock()
 
 # Schema for fresh installs — tables already existing are unaffected (IF NOT EXISTS).
 _SCHEMA = """
@@ -142,6 +147,20 @@ _MIGRATIONS = [
         END LOOP;
     END $$;
     """,
+    # 8: add indexes for frequently queried columns
+    """
+    DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_transactions_user_id') THEN
+            CREATE INDEX idx_transactions_user_id ON transactions(user_id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_transactions_user_date') THEN
+            CREATE INDEX idx_transactions_user_date ON transactions(user_id, date);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_refresh_tokens_user_id') THEN
+            CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+        END IF;
+    END $$;
+    """,
 ]
 
 
@@ -150,6 +169,15 @@ def _dsn() -> str:
     if not url:
         raise RuntimeError("DATABASE_URL environment variable not set")
     return url
+
+
+def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = psycopg2.pool.ThreadedConnectionPool(2, 10, _dsn())
+    return _pool
 
 
 def init_db() -> None:
@@ -161,11 +189,14 @@ def init_db() -> None:
     conn.commit()
     cur.close()
     conn.close()
+    _get_pool()
 
 
 @contextlib.contextmanager
 def get_conn():
-    conn = psycopg2.connect(_dsn(), cursor_factory=psycopg2.extras.RealDictCursor)
+    pool = _get_pool()
+    conn = pool.getconn()
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
     try:
         yield conn
         conn.commit()
@@ -173,4 +204,4 @@ def get_conn():
         conn.rollback()
         raise
     finally:
-        conn.close()
+        pool.putconn(conn)
