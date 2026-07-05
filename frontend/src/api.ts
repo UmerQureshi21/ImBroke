@@ -1,3 +1,7 @@
+if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) {
+  throw new Error('VITE_API_URL must be set when building for production')
+}
+
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 // ── In-memory access token (not localStorage — prevents XSS token theft) ──

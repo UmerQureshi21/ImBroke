@@ -1,24 +1,66 @@
 @import url('https://fonts.googleapis.com/css2?family=Stack+Sans+Headline:wght@200;300;400;500;600&display=swap');
 @import "tailwindcss";
 
-/* ── Theme ────────────────────────────────────────────
-   Edit only this block to retheme the entire app.
-   Map any hex values here — the rest updates itself.
-   ──────────────────────────────────────────────────── */
+/* ── Dark mode (default) ─────────────────────────────────────────────── */
 :root {
-  --brand-50:  #f0fdf4;
+  --page-bg:   #171718;
+  --surface:   #141414;
+  --fg:        #edf0f6;
+
+  --brand-50:  #0a1f12;
   --brand-300: #86efac;
   --brand-400: #4ade80;
   --brand-500: #22c55e;
   --brand-600: #16a34a;
   --brand-700: #15803d;
-  --page-bg:   #ffffff;
+
+  --gray-50:  #141414;
+  --gray-100: #161924;
+  --gray-200: #23382e;
+  --gray-300: #363b54;
+  --gray-400: #717d92;
+  --gray-500: #8f9bb0;
+  --gray-600: #afb9c9;
+  --gray-700: #cbd2de;
+  --gray-800: #dde1ea;
+  --gray-900: #edf0f6;
 }
 
-/* Wire the brand variables into Tailwind's green scale.
-   Every bg-green-*, text-green-*, border-green-* class
-   in the components will now use these values. */
+/* ── Light mode ──────────────────────────────────────────────────────── */
+html.light {
+  --page-bg:   #ffffff;
+  --surface:   #ffffff;
+  --fg:        #111827;
+
+  --brand-50:  #f0fdf4;
+
+  --gray-50:  #f9fafb;
+  --gray-100: #f3f4f6;
+  --gray-200: #e5e7eb;
+  --gray-300: #d1d5db;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --gray-600: #4b5563;
+  --gray-700: #374151;
+  --gray-800: #1f2937;
+  --gray-900: #111827;
+}
+
+/* ── Wire into Tailwind ──────────────────────────────────────────────── */
 @theme inline {
+  --color-surface:  var(--surface);
+
+  --color-gray-50:  var(--gray-50);
+  --color-gray-100: var(--gray-100);
+  --color-gray-200: var(--gray-200);
+  --color-gray-300: var(--gray-300);
+  --color-gray-400: var(--gray-400);
+  --color-gray-500: var(--gray-500);
+  --color-gray-600: var(--gray-600);
+  --color-gray-700: var(--gray-700);
+  --color-gray-800: var(--gray-800);
+  --color-gray-900: var(--gray-900);
+
   --color-green-50:  var(--brand-50);
   --color-green-300: var(--brand-300);
   --color-green-400: var(--brand-400);
@@ -32,7 +74,9 @@
     font-family: 'Stack Sans Headline', sans-serif;
     font-weight: 300;
     background-color: var(--page-bg);
+    color: var(--gray-700);
     min-height: 100vh;
     margin: 0;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 }

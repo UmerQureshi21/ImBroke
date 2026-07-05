@@ -4,10 +4,12 @@ import { apiFetch } from '../api'
 interface Props {
   categories: string[]
   budgets: Record<string, number>
+  categoryColors: Record<string, string>
+  onColorChange: (cat: string, color: string) => void
   onRefresh: () => void
 }
 
-export default function CategorySettings({ categories, budgets, onRefresh }: Props) {
+export default function CategorySettings({ categories, budgets, categoryColors, onColorChange, onRefresh }: Props) {
   const [open, setOpen] = useState(false)
   const [newName, setNewName] = useState('')
   const [localBudgets, setLocalBudgets] = useState<Record<string, string>>({})
@@ -73,8 +75,24 @@ export default function CategorySettings({ categories, budgets, onRefresh }: Pro
           <div className="px-5 pb-5 border-t border-[var(--brand-50)]">
             <div className="mt-4 space-y-1">
               {categories.map(cat => (
-                <div key={cat} className="grid grid-cols-[1fr_auto_auto] sm:grid-cols-[1fr_140px_auto] gap-2 sm:gap-3 items-center py-1">
+                <div key={cat} className="grid grid-cols-[auto_1fr_auto_auto] sm:grid-cols-[auto_1fr_140px_auto] gap-2 sm:gap-3 items-center py-1">
+
+                  {/* Colour picker */}
+                  <label className="relative w-5 h-5 flex-shrink-0 cursor-pointer" title="Pick colour">
+                    <div
+                      className="w-5 h-5 rounded-full ring-1 ring-black/10 hover:scale-110 transition-transform"
+                      style={{ backgroundColor: categoryColors[cat] ?? '#16a34a' }}
+                    />
+                    <input
+                      type="color"
+                      value={categoryColors[cat] ?? '#16a34a'}
+                      onChange={e => onColorChange(cat, e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    />
+                  </label>
+
                   <span className="text-sm text-gray-700 font-light truncate">{cat}</span>
+
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
                     <input
@@ -86,9 +104,10 @@ export default function CategorySettings({ categories, budgets, onRefresh }: Pro
                       onChange={e => setLocalBudgets(p => ({ ...p, [cat]: e.target.value }))}
                       onBlur={() => saveBudget(cat)}
                       onKeyDown={e => e.key === 'Enter' && saveBudget(cat)}
-                      className={`${inputClass} w-full w-20 sm:w-full pl-6 ${saved === cat ? 'border-[var(--brand-400)] bg-[var(--brand-50)]' : ''}`}
+                      className={`${inputClass} w-full pl-6 ${saved === cat ? 'border-[var(--brand-400)] bg-[var(--brand-50)]' : ''}`}
                     />
                   </div>
+
                   <button
                     onClick={() => deleteCategory(cat)}
                     className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none cursor-pointer px-1"
@@ -117,7 +136,7 @@ export default function CategorySettings({ categories, budgets, onRefresh }: Pro
               </button>
             </div>
             <p className="mt-2 text-xs text-gray-400">
-              Budget saves on blur or Enter. Clearing a budget removes it. Deleting a category also removes its budget.
+              Click a colour circle to change it. Budget saves on blur or Enter. Clearing a budget removes it.
             </p>
           </div>
         </div>

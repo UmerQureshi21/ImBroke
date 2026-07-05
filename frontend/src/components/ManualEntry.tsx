@@ -42,10 +42,11 @@ export default function ManualEntry({ categories, onSave }: Props) {
     }
   }
 
-  const inputClass = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-green-400 focus:ring-1 focus:ring-green-400 transition-colors'
+  const inputClass = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 bg-surface placeholder-gray-400 focus:outline-none focus:border-green-400 focus:ring-1 focus:ring-green-400 transition-colors'
+  const selectClass = `${inputClass} pr-8`
 
   return (
-    <section className="bg-white border border-gray-200 rounded-xl p-5 mb-4">
+    <section className="bg-surface border border-gray-200 rounded-xl p-5 mb-4">
       <h2 className="text-sm font-normal text-gray-700 mb-4">Add a transaction</h2>
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1.5fr_auto] gap-3 items-end">
@@ -88,7 +89,7 @@ export default function ManualEntry({ categories, onSave }: Props) {
             <select
               value={category}
               onChange={e => setCategory(e.target.value)}
-              className={inputClass}
+              className={selectClass}
             >
               {categories.map(c => <option key={c}>{c}</option>)}
             </select>

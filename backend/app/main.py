@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -12,7 +13,6 @@ import anthropic  # noqa: E402
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
-
 from .auth import (  # noqa: E402
     REFRESH_TOKEN_EXPIRE_DAYS,
     create_access_token,
@@ -22,6 +22,12 @@ from .auth import (  # noqa: E402
     verify_password,
 )
 from .database import get_conn, init_db  # noqa: E402
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("budgeter")
 
 DEFAULT_CATEGORIES = [
     'Dining Out', 'Entertainment', 'Health & Wellness', 'Other',
@@ -38,14 +44,26 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_URL],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if FRONTEND_URL.startswith("https://"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    logger.info("Database initialised")
 
 
 @app.get("/")
@@ -116,6 +134,7 @@ def register(body: RegisterIn, response: Response):
                     "INSERT INTO categories (user_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                     (user_id, cat),
                 )
+    logger.info("User %s registered (id=%s)", body.email, user_id)
     return _issue_tokens(user_id, body.name.strip(), response)
 
 
@@ -127,6 +146,7 @@ def login(body: LoginIn, response: Response):
             row = cur.fetchone()
     if not row or not verify_password(body.password, row["hashed_password"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    logger.info("User %s logged in (id=%s)", body.email, row["id"])
     return _issue_tokens(row["id"], row["name"], response)
 
 
@@ -139,14 +159,12 @@ def refresh(request: Request):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM refresh_tokens WHERE expires_at < %s", (datetime.now(timezone.utc),))
             cur.execute(
-                "SELECT user_id, expires_at FROM refresh_tokens WHERE token = %s",
+                "SELECT user_id FROM refresh_tokens WHERE token = %s",
                 (refresh_token,),
             )
             row = cur.fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
-    if row["expires_at"].replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
-        raise HTTPException(status_code=401, detail="Refresh token has expired.")
     return {"access_token": create_access_token(row["user_id"]), "token_type": "bearer"}
 
 
@@ -231,13 +249,17 @@ Return ONLY a valid JSON array with one entry per merchant in the same order:
 
     text = response.content[0].text.strip()
 
-    if "```" in text:
-        text = text.split("```")[1]
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.split("```")[0].strip()
+    try:
+        if "```" in text:
+            text = text.split("```")[1]
+            if text.startswith("json"):
+                text = text[4:]
+            text = text.split("```")[0].strip()
+        results: list[dict] = json.loads(text)
+    except (json.JSONDecodeError, IndexError) as exc:
+        logger.error("Failed to parse Claude categorization response: %s | raw: %.500s", exc, text)
+        raise HTTPException(status_code=502, detail="Failed to categorize transactions. Please try again.")
 
-    results: list[dict] = json.loads(text)
     cat_map = {item["merchant"]: item["category"] for item in results}
 
     for t in transactions:
@@ -310,13 +332,13 @@ async def upload_csv(
                 result = cur.fetchone()
                 if result:
                     rows.append({"id": result["id"], **t})
-            # increment upload count
             cur.execute(
                 "UPDATE users SET upload_count = upload_count + 1 WHERE id = %s RETURNING upload_count",
                 (user_id,),
             )
             new_count = cur.fetchone()["upload_count"]
 
+    logger.info("User %s uploaded %s transactions (%s skipped)", user_id, len(rows), skipped)
     parts = [f"Added {len(rows)} new transaction{'s' if len(rows) != 1 else ''}"]
     if skipped:
         parts.append(f"{skipped} already existed")
@@ -408,7 +430,13 @@ class TransactionIn(BaseModel):
 
 
 class TransactionUpdate(BaseModel):
-    category: str
+    category: str | None = None
+    merchant: str | None = None
+    amount: float | None = None
+    date: str | None = None
+
+
+_ALLOWED_TX_FIELDS = {'category', 'merchant', 'amount', 'date'}
 
 
 @app.post("/transactions")
@@ -427,15 +455,20 @@ def add_transaction(txn: TransactionIn, user_id: int = Depends(get_current_user)
 
 @app.patch("/transactions/{txn_id}")
 def update_transaction(txn_id: int, body: TransactionUpdate, user_id: int = Depends(get_current_user)):
+    updates = {f: getattr(body, f) for f in _ALLOWED_TX_FIELDS if getattr(body, f) is not None}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update.")
+    set_clause = ", ".join(f"{k} = %s" for k in updates)
+    values = list(updates.values()) + [txn_id, user_id]
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE transactions SET category = %s WHERE id = %s AND user_id = %s RETURNING id",
-                (body.category, txn_id, user_id),
+                f"UPDATE transactions SET {set_clause} WHERE id = %s AND user_id = %s RETURNING id",
+                values,
             )
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Transaction not found.")
-    return {"id": txn_id, "category": body.category}
+    return {"id": txn_id, **updates}
 
 
 @app.delete("/transactions/{txn_id}")
