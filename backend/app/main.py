@@ -430,7 +430,13 @@ class TransactionIn(BaseModel):
 
 
 class TransactionUpdate(BaseModel):
-    category: str
+    category: str | None = None
+    merchant: str | None = None
+    amount: float | None = None
+    date: str | None = None
+
+
+_ALLOWED_TX_FIELDS = {'category', 'merchant', 'amount', 'date'}
 
 
 @app.post("/transactions")
@@ -449,15 +455,20 @@ def add_transaction(txn: TransactionIn, user_id: int = Depends(get_current_user)
 
 @app.patch("/transactions/{txn_id}")
 def update_transaction(txn_id: int, body: TransactionUpdate, user_id: int = Depends(get_current_user)):
+    updates = {f: getattr(body, f) for f in _ALLOWED_TX_FIELDS if getattr(body, f) is not None}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update.")
+    set_clause = ", ".join(f"{k} = %s" for k in updates)
+    values = list(updates.values()) + [txn_id, user_id]
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE transactions SET category = %s WHERE id = %s AND user_id = %s RETURNING id",
-                (body.category, txn_id, user_id),
+                f"UPDATE transactions SET {set_clause} WHERE id = %s AND user_id = %s RETURNING id",
+                values,
             )
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Transaction not found.")
-    return {"id": txn_id, "category": body.category}
+    return {"id": txn_id, **updates}
 
 
 @app.delete("/transactions/{txn_id}")

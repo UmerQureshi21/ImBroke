@@ -13,11 +13,20 @@ interface Props {
   onUpdate: () => void
 }
 
+interface EditDraft {
+  date: string
+  merchant: string
+  amount: number
+  category: string
+}
+
 export default function CategoryCard({ category, summary, budget, spillover = 0, expanded, categories, onToggle, onUpdate }: Props) {
   const effective = summary.total + spillover
   const pct = budget ? effective / budget : 0
-  const [editingId, setEditingId] = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
+  const [savingId, setSavingId] = useState<number | null>(null)
 
   const handleDelete = async (id: number) => {
     setDeletingId(id)
@@ -26,15 +35,30 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
     onUpdate()
   }
 
-  const handleCategoryChange = async (id: number, newCategory: string) => {
-    setEditingId(null)
-    if (newCategory === category) return
+  const handleEditSave = async (id: number) => {
+    if (!editDraft) return
+    setSavingId(id)
     await apiFetch(`/transactions/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ category: newCategory }),
+      body: JSON.stringify(editDraft),
     })
+    setSavingId(null)
+    setEditingId(null)
+    setEditDraft(null)
     onUpdate()
   }
+
+  const openEdit = (t: { id: number; date: string; merchant: string; amount: number; category: string }) => {
+    setEditingId(t.id)
+    setEditDraft({ date: t.date, merchant: t.merchant, amount: t.amount, category: t.category })
+  }
+
+  const cancelEdit = () => {
+    setEditingId(null)
+    setEditDraft(null)
+  }
+
+  const inputCls = 'text-xs border border-gray-200 rounded-md px-2 py-1.5 focus:outline-none focus:border-green-400 bg-surface text-gray-700'
 
   return (
     <div
@@ -94,48 +118,87 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
           <div className="mt-4 pt-3 border-t border-gray-100">
             {summary.transactions
               .sort((a, b) => b.date.localeCompare(a.date))
-              .map((t) => (
-                <li
-                  key={t.id}
-                  className="grid grid-cols-[80px_1fr_auto_auto_auto] sm:grid-cols-[110px_1fr_auto_auto_auto] gap-2 items-center py-1"
-                >
-                  <span className="text-gray-400 text-[0.65rem] sm:text-[0.72rem]">{t.date}</span>
-                  <span className="text-gray-700 text-sm font-light truncate">{t.merchant}</span>
-                  <span className="text-gray-900 text-sm font-light text-right">${t.amount.toFixed(2)}</span>
-
-                  {editingId === t.id ? (
-                    <select
-                      autoFocus
-                      defaultValue={category}
-                      onClick={e => e.stopPropagation()}
-                      onChange={e => handleCategoryChange(t.id, e.target.value)}
-                      onBlur={() => setEditingId(null)}
-                      className="text-xs border border-green-400 rounded-md px-1.5 py-1 focus:outline-none bg-surface text-gray-700 cursor-pointer"
-                    >
-                      {categories.map(c => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <button
-                      onClick={e => { e.stopPropagation(); setEditingId(t.id) }}
-                      title="Change category"
-                      className="text-gray-300 hover:text-green-600 transition-colors text-xs px-1.5 py-1 rounded hover:bg-green-50 cursor-pointer whitespace-nowrap"
-                    >
-                      Move ›
-                    </button>
-                  )}
-
-                  <button
-                    onClick={e => { e.stopPropagation(); handleDelete(t.id) }}
-                    disabled={deletingId === t.id}
-                    title="Delete transaction"
-                    className="text-gray-200 hover:text-red-500 transition-colors text-xs px-1.5 py-1 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
+              .map((t) =>
+                editingId === t.id && editDraft ? (
+                  <li
+                    key={t.id}
+                    className="py-2 px-3 my-1 border border-green-300 rounded-lg bg-green-50/20"
+                    onClick={e => e.stopPropagation()}
                   >
-                    ✕
-                  </button>
-                </li>
-              ))}
+                    <div className="flex gap-2 mb-2">
+                      <input
+                        type="date"
+                        value={editDraft.date}
+                        onChange={e => setEditDraft({ ...editDraft, date: e.target.value })}
+                        className={`${inputCls} w-34`}
+                      />
+                      <input
+                        type="text"
+                        value={editDraft.merchant}
+                        onChange={e => setEditDraft({ ...editDraft, merchant: e.target.value })}
+                        placeholder="Merchant"
+                        className={`${inputCls} flex-1 min-w-0`}
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={editDraft.amount}
+                        onChange={e => setEditDraft({ ...editDraft, amount: parseFloat(e.target.value) || 0 })}
+                        className={`${inputCls} w-20`}
+                      />
+                    </div>
+                    <div className="flex gap-2 items-center">
+                      <select
+                        value={editDraft.category}
+                        onChange={e => setEditDraft({ ...editDraft, category: e.target.value })}
+                        className={`${inputCls} flex-1`}
+                      >
+                        {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <button
+                        onClick={() => handleEditSave(t.id)}
+                        disabled={savingId === t.id}
+                        className="text-green-600 hover:text-green-700 text-xs px-2.5 py-1.5 rounded-md hover:bg-green-100 disabled:opacity-40 cursor-pointer font-normal transition-colors"
+                      >
+                        {savingId === t.id ? '…' : 'Save'}
+                      </button>
+                      <button
+                        onClick={cancelEdit}
+                        className="text-gray-400 hover:text-gray-600 text-xs px-2.5 py-1.5 rounded-md hover:bg-gray-100 cursor-pointer transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </li>
+                ) : (
+                  <li
+                    key={t.id}
+                    className="grid grid-cols-[80px_1fr_auto_auto_auto] sm:grid-cols-[110px_1fr_auto_auto_auto] gap-2 items-center py-1"
+                  >
+                    <span className="text-gray-400 text-[0.65rem] sm:text-[0.72rem]">{t.date}</span>
+                    <span className="text-gray-700 text-sm font-light truncate">{t.merchant}</span>
+                    <span className="text-gray-900 text-sm font-light text-right">${t.amount.toFixed(2)}</span>
+
+                    <button
+                      onClick={e => { e.stopPropagation(); openEdit(t) }}
+                      title="Edit transaction"
+                      className="text-gray-300 hover:text-green-600 transition-colors text-xs px-1.5 py-1 rounded hover:bg-green-50 cursor-pointer"
+                    >
+                      ✎
+                    </button>
+
+                    <button
+                      onClick={e => { e.stopPropagation(); handleDelete(t.id) }}
+                      disabled={deletingId === t.id}
+                      title="Delete transaction"
+                      className="text-gray-200 hover:text-red-500 transition-colors text-xs px-1.5 py-1 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                )
+              )}
           </div>
         </ul>
       </div>
