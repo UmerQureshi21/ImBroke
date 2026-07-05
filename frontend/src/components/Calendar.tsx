@@ -1,7 +1,17 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import type { Transaction } from '../types'
 
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+const POPOVER_W = 280
+const MARGIN = 8
+
+interface PopoverPos {
+  top: number
+  left: number      // clamped center X (used with -translate-x-1/2)
+  arrowLeft: number // px offset from popover left edge to arrow center
+  anchorTop: number // cell rect.top, stored so we can flip above if needed
+  flipped: boolean
+}
 
 interface Props {
   byDate: Record<string, Transaction[]>
@@ -14,7 +24,7 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
   const calYear = defaultYear ?? new Date().getFullYear()
   const [threshold, setThreshold] = useState(100)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null)
+  const [popoverPos, setPopoverPos] = useState<PopoverPos | null>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -28,6 +38,20 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [selectedDate])
 
+  // After the popover renders, flip it above the cell if it clips the bottom edge.
+  // useLayoutEffect fires before paint, so there's no visible flash.
+  useLayoutEffect(() => {
+    if (!popoverRef.current || !popoverPos || popoverPos.flipped) return
+    const { bottom, height } = popoverRef.current.getBoundingClientRect()
+    if (bottom > window.innerHeight - MARGIN) {
+      setPopoverPos(prev => prev ? {
+        ...prev,
+        top: prev.anchorTop - height - 8,
+        flipped: true,
+      } : null)
+    }
+  }, [selectedDate])
+
   const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay()
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate()
 
@@ -38,7 +62,21 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
       return
     }
     const rect = e.currentTarget.getBoundingClientRect()
-    setPopoverPos({ top: rect.bottom + 8, left: rect.left + rect.width / 2 })
+    const anchorX = rect.left + rect.width / 2
+
+    // Clamp so the 280px popover stays within the viewport horizontally.
+    const clampedX = Math.max(
+      POPOVER_W / 2 + MARGIN,
+      Math.min(anchorX, window.innerWidth - POPOVER_W / 2 - MARGIN),
+    )
+
+    setPopoverPos({
+      top: rect.bottom + 8,
+      left: clampedX,
+      arrowLeft: anchorX - clampedX + POPOVER_W / 2,
+      anchorTop: rect.top,
+      flipped: false,
+    })
     setSelectedDate(dateStr)
   }
 
@@ -60,7 +98,6 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
       </div>
 
       <div className="bg-surface border border-gray-200 rounded-xl p-3.5">
-
         <div className="grid grid-cols-7 gap-[2px] sm:gap-[3px]">
           {DAYS.map(d => (
             <div key={d} className="text-center text-[0.5rem] sm:text-[0.62rem] font-light text-gray-400 uppercase pb-1">{d}</div>
@@ -103,11 +140,21 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
           className="fixed z-50 bg-surface border border-gray-200 rounded-xl shadow-xl p-4 w-[280px] -translate-x-1/2"
           style={{ top: popoverPos.top, left: popoverPos.left }}
         >
-          <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 rotate-45 w-[10px] h-[10px] bg-surface border-l border-t border-gray-200" />
+          {/* Arrow tip — shifts horizontally to always point at the clicked cell */}
+          <div
+            className={`absolute rotate-45 w-[10px] h-[10px] bg-surface border-gray-200 -translate-x-1/2 ${
+              popoverPos.flipped
+                ? '-bottom-[5px] border-b border-r'
+                : '-top-[5px] border-l border-t'
+            }`}
+            style={{ left: popoverPos.arrowLeft }}
+          />
+
           <h3 className="text-sm font-light text-gray-900 mb-2.5">
             {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}
           </h3>
-          <ul className="space-y-1.5">
+
+          <ul className="space-y-1.5 max-h-52 overflow-y-auto">
             {byDate[selectedDate].map(t => (
               <li key={t.id} className="grid grid-cols-[auto_1fr_auto] gap-2 items-center">
                 <span className="text-gray-400 text-[0.7rem] whitespace-nowrap">{t.category}</span>
@@ -116,6 +163,7 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
               </li>
             ))}
           </ul>
+
           <div className="mt-2.5 pt-2 border-t border-gray-100 text-[0.82rem] font-normal text-green-600 text-right">
             Total: ${byDate[selectedDate].reduce((s, t) => s + t.amount, 0).toFixed(2)}
           </div>
