@@ -180,7 +180,7 @@ export default function App() {
             <>
               <section className="mt-8">
                 <h2 className="text-[1.1rem] font-normal text-gray-700 mb-4">By Category</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 sm:gap-4 h-[500px] overflow-y-scroll">
                   {Object.entries(byCategory)
                     .sort((a, b) => b[1].total - a[1].total)
                     .map(([category, summary]) => (
