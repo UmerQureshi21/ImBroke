@@ -43,6 +43,7 @@ app = FastAPI(title="Budgeter API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_URL],
+    allow_origin_regex=r"^http://localhost:\d+$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
@@ -482,6 +483,79 @@ def delete_transaction(txn_id: int, user_id: int = Depends(get_current_user)):
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Transaction not found.")
     return {"deleted": txn_id}
+
+
+# ── Fixed Costs ───────────────────────────────────────────────────────────────
+
+class FixedCostIn(BaseModel):
+    display_name: str
+    merchant_pattern: str
+    monthly_amount: float
+
+
+class FixedCostUpdate(BaseModel):
+    display_name: str | None = None
+    merchant_pattern: str | None = None
+    monthly_amount: float | None = None
+
+
+_ALLOWED_FC_FIELDS = {'display_name', 'merchant_pattern', 'monthly_amount'}
+
+
+@app.get("/fixed-costs")
+def get_fixed_costs(user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, display_name, merchant_pattern, monthly_amount FROM fixed_costs WHERE user_id = %s ORDER BY monthly_amount DESC",
+                (user_id,),
+            )
+            rows = cur.fetchall()
+    items = [dict(r) for r in rows]
+    total = round(sum(r["monthly_amount"] for r in items), 2)
+    return {"items": items, "total": total}
+
+
+@app.post("/fixed-costs", status_code=status.HTTP_201_CREATED)
+def create_fixed_cost(body: FixedCostIn, user_id: int = Depends(get_current_user)):
+    display_name = body.display_name.strip()
+    merchant_pattern = body.merchant_pattern.strip()
+    if not display_name or not merchant_pattern:
+        raise HTTPException(status_code=400, detail="display_name and merchant_pattern are required.")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO fixed_costs (user_id, display_name, merchant_pattern, monthly_amount) VALUES (%s, %s, %s, %s) RETURNING id",
+                (user_id, display_name, merchant_pattern, body.monthly_amount),
+            )
+            new_id = cur.fetchone()["id"]
+    return {"id": new_id, "display_name": display_name, "merchant_pattern": merchant_pattern, "monthly_amount": body.monthly_amount}
+
+
+@app.patch("/fixed-costs/{fc_id}")
+def update_fixed_cost(fc_id: int, body: FixedCostUpdate, user_id: int = Depends(get_current_user)):
+    updates = {f: getattr(body, f) for f in _ALLOWED_FC_FIELDS if getattr(body, f) is not None}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update.")
+    set_clause = ", ".join(f"{k} = %s" for k in updates)
+    values = list(updates.values()) + [fc_id, user_id]
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE fixed_costs SET {set_clause} WHERE id = %s AND user_id = %s RETURNING id",
+                values,
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Fixed cost not found.")
+    return {"ok": True}
+
+
+@app.delete("/fixed-costs/{fc_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_fixed_cost(fc_id: int, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM fixed_costs WHERE id = %s AND user_id = %s", (fc_id, user_id))
+    return
 
 
 @app.get("/transactions")

@@ -49,6 +49,15 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     expires_at TIMESTAMP NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS fixed_costs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    merchant_pattern TEXT NOT NULL,
+    monthly_amount REAL NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 # Each migration is idempotent — safe to re-run on every startup.
@@ -158,6 +167,40 @@ _MIGRATIONS = [
         END IF;
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_refresh_tokens_user_id') THEN
             CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+        END IF;
+    END $$;
+    """,
+    # 9: create fixed_costs table (idempotent via IF NOT EXISTS in schema, this is a no-op guard)
+    """
+    DO $$ BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.tables WHERE table_name = 'fixed_costs'
+        ) THEN
+            CREATE TABLE fixed_costs (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                display_name TEXT NOT NULL,
+                merchant_pattern TEXT NOT NULL,
+                monthly_amount REAL NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        END IF;
+    END $$;
+    """,
+    # 10: seed default fixed costs for user id=1 (personal-use only, idempotent)
+    """
+    DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM fixed_costs WHERE user_id = 1) THEN
+            INSERT INTO fixed_costs (user_id, display_name, merchant_pattern, monthly_amount) VALUES
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0),
+                (1, 'REDACTED', 'REDACTED', 0);
         END IF;
     END $$;
     """,

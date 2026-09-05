@@ -10,6 +10,7 @@ import Calendar from './components/Calendar'
 import ManualEntry from './components/ManualEntry'
 import MonthNav from './components/MonthNav'
 import SpendingPieChart from './components/SpendingPieChart'
+import FixedCostsSection from './components/FixedCostsSection'
 import { useCategoryColors, DEFAULT_PALETTE } from './hooks/useCategoryColors'
 
 export default function App() {
@@ -22,7 +23,7 @@ export default function App() {
   const [uploadsRemaining, setUploadsRemaining] = useState<number | null>(null)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState('')
-  const [activeTab, setActiveTab] = useState<'overview' | 'daily'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'daily' | 'fixed'>('overview')
   const { overrides, setColor } = useCategoryColors()
 
   const categoryColorMap: Record<string, string> = {}
@@ -161,7 +162,11 @@ export default function App() {
 
           {/* Tab nav */}
           <div className="flex border-b border-gray-200 mt-8">
-            {(['overview', 'daily'] as const).map(tab => (
+            {([
+              ['overview', 'Overview'],
+              ['daily', 'Daily View'],
+              ['fixed', 'Fixed Costs'],
+            ] as const).map(([tab, label]) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -171,7 +176,7 @@ export default function App() {
                     : 'border-transparent text-gray-400 hover:text-gray-600 font-light'
                 }`}
               >
-                {tab === 'overview' ? 'Overview' : 'Daily View'}
+                {label}
               </button>
             ))}
           </div>
@@ -210,6 +215,10 @@ export default function App() {
               defaultMonth={calMonth - 1}
               defaultYear={calYear}
             />
+          )}
+
+          {activeTab === 'fixed' && (
+            <FixedCostsSection transactions={filtered} />
           )}
         </>
       )}
