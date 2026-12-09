@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { apiFetch } from '../api'
+import { apiFetch, errorMessage } from '../api'
 
 interface Props {
   categories: string[]
@@ -14,6 +14,19 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
   const [newName, setNewName] = useState('')
   const [localBudgets, setLocalBudgets] = useState<Record<string, string>>({})
   const [saved, setSaved] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const send = async (path: string, init: RequestInit) => {
+    setError('')
+    try {
+      const res = await apiFetch(path, init)
+      if (!res.ok) setError(await errorMessage(res))
+      return res.ok
+    } catch {
+      setError('Network error. Please try again.')
+      return false
+    }
+  }
 
   useEffect(() => {
     const lb: Record<string, string> = {}
@@ -25,32 +38,38 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
 
   const saveBudget = async (category: string) => {
     const raw = localBudgets[category] ?? ''
+    let ok: boolean
     if (raw === '') {
-      await apiFetch(`/budgets/${encodeURIComponent(category)}`, { method: 'DELETE' })
+      ok = await send(`/budgets/${encodeURIComponent(category)}`, { method: 'DELETE' })
     } else {
       const amount = parseFloat(raw)
-      if (isNaN(amount) || amount <= 0) return
-      await apiFetch('/budgets', {
+      if (!Number.isFinite(amount) || amount <= 0) {
+        setError('Budget must be a positive number.')
+        return
+      }
+      ok = await send('/budgets', {
         method: 'POST',
         body: JSON.stringify({ category, monthly_limit: amount }),
       })
     }
+    if (!ok) return
     setSaved(category)
     setTimeout(() => setSaved(null), 1500)
     onRefresh()
   }
 
   const deleteCategory = async (name: string) => {
-    await apiFetch(`/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    await send(`/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
     onRefresh()
   }
 
   const addCategory = async () => {
     if (!newName.trim()) return
-    await apiFetch('/categories', {
+    const ok = await send('/categories', {
       method: 'POST',
       body: JSON.stringify({ name: newName.trim() }),
     })
+    if (!ok) return
     setNewName('')
     onRefresh()
   }
@@ -73,6 +92,7 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
       >
         <div className="overflow-hidden">
           <div className="px-5 pb-5 border-t border-[var(--brand-50)]">
+            {error && <p role="alert" className="mt-3 text-xs text-red-600 font-light">{error}</p>}
             <div className="mt-4 space-y-1">
               {categories.map(cat => (
                 <div key={cat} className="grid grid-cols-[auto_1fr_auto_auto] sm:grid-cols-[auto_1fr_140px_auto] gap-2 sm:gap-3 items-center py-1">

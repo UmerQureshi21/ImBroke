@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { apiFetch } from '../api'
+import { apiFetch, errorMessage } from '../api'
 
 interface Props {
   categories: string[]
@@ -14,7 +14,7 @@ export default function ManualEntry({ categories, onSave }: Props) {
 
   useEffect(() => {
     if (category === '' && categories.length > 0) setCategory(categories[0])
-  }, [categories])
+  }, [categories, category])
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
 
@@ -27,16 +27,15 @@ export default function ManualEntry({ categories, onSave }: Props) {
         method: 'POST',
         body: JSON.stringify({ date, merchant, amount: parseFloat(amount), category }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail)
+      if (!res.ok) throw new Error(await errorMessage(res))
       setDate('')
       setMerchant('')
       setAmount('')
       setCategory(categories[0] ?? '')
       setMessage({ text: 'Transaction added.', error: false })
       onSave()
-    } catch (e: any) {
-      setMessage({ text: e.message, error: true })
+    } catch (e: unknown) {
+      setMessage({ text: e instanceof Error ? e.message : 'Something went wrong.', error: true })
     } finally {
       setSaving(false)
     }

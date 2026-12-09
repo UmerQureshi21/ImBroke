@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { Transaction } from '../types'
-import { apiFetch } from '../api'
+import { apiFetch, errorMessage, getJson } from '../api'
 
 interface FixedCost {
   id: number
@@ -19,9 +19,14 @@ export default function FixedCostsSection({ transactions }: Props) {
   const [items, setItems] = useState<FixedCost[]>([])
   const [total, setTotal] = useState(0)
   const [income, setIncome] = useState<number>(() => {
-    const v = localStorage.getItem(INCOME_KEY)
-    return v ? parseFloat(v) : 4096
+    try {
+      const v = parseFloat(localStorage.getItem(INCOME_KEY) ?? '')
+      return Number.isFinite(v) && v > 0 ? v : 4096
+    } catch {
+      return 4096
+    }
   })
+  const [error, setError] = useState('')
   const [editingIncome, setEditingIncome] = useState(false)
   const [incomeDraft, setIncomeDraft] = useState('')
 
@@ -35,23 +40,38 @@ export default function FixedCostsSection({ transactions }: Props) {
   const [editDraft, setEditDraft] = useState<Partial<FixedCost>>({})
 
   const fetchItems = async () => {
-    const res = await apiFetch('/fixed-costs')
-    const data = await res.json()
+    const data = await getJson<{ items: FixedCost[]; total: number }>(
+      '/fixed-costs',
+      { items: [], total: 0 },
+      v => Array.isArray((v as { items?: unknown })?.items),
+    )
     setItems(data.items)
     setTotal(data.total)
+  }
+
+  const mutate = async (path: string, init: RequestInit) => {
+    setError('')
+    try {
+      const res = await apiFetch(path, init)
+      if (!res.ok) setError(await errorMessage(res))
+      return res.ok
+    } catch {
+      setError('Network error. Please try again.')
+      return false
+    }
   }
 
   useEffect(() => { fetchItems() }, [])
 
   const handleDelete = async (id: number) => {
-    await apiFetch(`/fixed-costs/${id}`, { method: 'DELETE' })
+    await mutate(`/fixed-costs/${id}`, { method: 'DELETE' })
     fetchItems()
   }
 
   const handleAdd = async () => {
     if (!newName.trim() || !newPattern.trim() || !newAmount) return
     setAdding(true)
-    await apiFetch('/fixed-costs', {
+    const ok = await mutate('/fixed-costs', {
       method: 'POST',
       body: JSON.stringify({
         display_name: newName.trim(),
@@ -59,8 +79,10 @@ export default function FixedCostsSection({ transactions }: Props) {
         monthly_amount: parseFloat(newAmount),
       }),
     })
+    setAdding(false)
+    if (!ok) return
     setNewName(''); setNewPattern(''); setNewAmount('')
-    setShowAdd(false); setAdding(false)
+    setShowAdd(false)
     fetchItems()
   }
 
@@ -70,10 +92,11 @@ export default function FixedCostsSection({ transactions }: Props) {
   }
 
   const saveRowEdit = async (id: number) => {
-    await apiFetch(`/fixed-costs/${id}`, {
+    const ok = await mutate(`/fixed-costs/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(editDraft),
     })
+    if (!ok) return
     setEditingId(null)
     fetchItems()
   }
@@ -82,7 +105,7 @@ export default function FixedCostsSection({ transactions }: Props) {
     const parsed = parseFloat(val)
     if (!isNaN(parsed) && parsed > 0) {
       setIncome(parsed)
-      localStorage.setItem(INCOME_KEY, String(parsed))
+      try { localStorage.setItem(INCOME_KEY, String(parsed)) } catch { /* storage unavailable */ }
     }
     setEditingIncome(false)
   }
@@ -96,6 +119,7 @@ export default function FixedCostsSection({ transactions }: Props) {
 
   return (
     <div className="mt-8 space-y-4">
+      {error && <p role="alert" className="text-xs text-red-600 font-light">{error}</p>}
       {/* Income strip */}
       <div className="flex items-center justify-between bg-green-50 border border-green-100 rounded-xl px-4 py-3">
         <span className="text-sm text-gray-600">Monthly income</span>

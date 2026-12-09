@@ -2,10 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/money-max.png" />
+    <link rel="icon" type="image/png" href="/money-max.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Money Max</title>
-    <script>if(localStorage.getItem('mm_theme')==='light')document.documentElement.classList.add('light')</script>
+    <!-- External (not inline) so the CSP can forbid inline scripts. Runs before paint. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

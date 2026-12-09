@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { Transaction, CategorySummary } from './types'
-import { apiFetch } from './api'
+import { getJson } from './api'
 import { useAuth } from './context/AuthContext'
-import UploadZone from './components/UploadZone'
 import SummaryCards from './components/SummaryCards'
 import CategoryCard from './components/CategoryCard'
 import CategorySettings from './components/CategorySettings'
@@ -18,9 +17,6 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [budgets, setBudgets] = useState<Record<string, number>>({})
   const [categories, setCategories] = useState<string[]>([])
-  const [uploading, setUploading] = useState(false)
-  const [message, setMessage] = useState('')
-  const [uploadsRemaining, setUploadsRemaining] = useState<number | null>(null)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'daily' | 'fixed'>('overview')
@@ -31,22 +27,18 @@ export default function App() {
     categoryColorMap[cat] = overrides[cat] ?? DEFAULT_PALETTE[i % DEFAULT_PALETTE.length]
   })
 
+  // Each fetch falls back to the previous state shape on error so a failed
+  // request (expired session, 5xx, network) can never crash the render.
   const fetchTransactions = async () => {
-    const res = await apiFetch('/transactions')
-    const data = await res.json()
-    setTransactions(data)
+    setTransactions(await getJson<Transaction[]>('/transactions', [], Array.isArray))
   }
 
   const fetchBudgets = async () => {
-    const res = await apiFetch('/budgets')
-    const data = await res.json()
-    setBudgets(data)
+    setBudgets(await getJson<Record<string, number>>('/budgets', {}, v => typeof v === 'object' && v !== null && !Array.isArray(v)))
   }
 
   const fetchCategories = async () => {
-    const res = await apiFetch('/categories')
-    const data = await res.json()
-    setCategories(data)
+    setCategories(await getJson<string[]>('/categories', [], Array.isArray))
   }
 
   const refreshSettings = () => { fetchCategories(); fetchBudgets() }
@@ -64,25 +56,6 @@ export default function App() {
       setSelectedMonth(availableMonths[availableMonths.length - 1])
     }
   }, [availableMonths.length])
-
-  const handleUpload = async (file: File) => {
-    setUploading(true)
-    setMessage('')
-    const form = new FormData()
-    form.append('file', file)
-    try {
-      const res = await apiFetch('/upload', { method: 'POST', body: form })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.detail)
-      setMessage(data.message)
-      if (data.uploads_remaining != null) setUploadsRemaining(data.uploads_remaining)
-      fetchTransactions()
-    } catch (e: any) {
-      setMessage(`Error: ${e.message}`)
-    } finally {
-      setUploading(false)
-    }
-  }
 
   const filtered = selectedMonth
     ? transactions.filter(t => t.date.startsWith(selectedMonth))
@@ -148,7 +121,6 @@ export default function App() {
 
       <CategorySettings categories={categories} budgets={budgets} categoryColors={categoryColorMap} onColorChange={setColor} onRefresh={refreshSettings} />
       <ManualEntry categories={categories} onSave={fetchTransactions} />
-      {/* <UploadZone onUpload={handleUpload} uploading={uploading} message={message} uploadsRemaining={uploadsRemaining} /> */}
 
       {transactions.length > 0 && (
         <>
