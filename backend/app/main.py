@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-from . import config
+from . import config, turnstile
 from .auth import (
     BCRYPT_MAX_BYTES,
     REFRESH_TOKEN_EXPIRE_DAYS,
@@ -251,10 +251,15 @@ class StrictModel(BaseModel):
 # ── Auth ──────────────────────────────────────────────────────────────────────
 
 
+# Turnstile tokens are at most 2048 characters.
+TurnstileToken = Annotated[str, StringConstraints(max_length=2048)]
+
+
 class RegisterIn(StrictModel):
     email: Email
     password: NewPassword
     name: PersonName
+    turnstile_token: TurnstileToken | None = None
 
 
 class LoginIn(StrictModel):
@@ -264,6 +269,7 @@ class LoginIn(StrictModel):
         AfterValidator(_lower),
     ]
     password: Annotated[str, Field(min_length=1, max_length=1024)]
+    turnstile_token: TurnstileToken | None = None
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
@@ -305,6 +311,7 @@ def _issue_tokens(user_id: int, name: str, response: Response) -> dict:
 @app.post("/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterIn, request: Request, response: Response):
     register_ip_limiter.check(client_ip(request))
+    turnstile.require(body.turnstile_token)
     try:
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT id FROM users WHERE lower(email) = %s", (body.email,))
@@ -329,7 +336,16 @@ def register(body: RegisterIn, request: Request, response: Response):
 @app.post("/login")
 def login(body: LoginIn, request: Request, response: Response):
     login_ip_limiter.check(client_ip(request))
-    login_email_limiter.check(body.email)
+    # Past the per-email limit, ask for a bot check instead of locking the account,
+    # so an attacker's guesses can't lock the real user out.
+    if not login_email_limiter.hit(body.email):
+        if not turnstile.enabled():
+            raise HTTPException(
+                status_code=429,
+                detail="Too many attempts. Please wait and try again.",
+                headers={"Retry-After": str(int(login_email_limiter.window))},
+            )
+        turnstile.require(body.turnstile_token)
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, hashed_password, name FROM users WHERE lower(email) = %s ORDER BY id LIMIT 1",

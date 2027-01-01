@@ -198,7 +198,14 @@ def _import_config(**env):
     e = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"APP_ENV", "SECRET_KEY", "FRONTEND_URL", "COOKIE_SAMESITE"}
+        if k
+        not in {
+            "APP_ENV",
+            "SECRET_KEY",
+            "FRONTEND_URL",
+            "COOKIE_SAMESITE",
+            "TURNSTILE_SECRET_KEY",
+        }
     }
     e.update(env)
     e["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -230,9 +237,19 @@ def test_prod_rejects_http_frontend():
     assert r.returncode != 0 and "FRONTEND_URL" in r.stderr
 
 
-def test_prod_config_locks_down_cors_and_cookies():
+def test_prod_requires_turnstile_secret():
     r = _import_config(
         APP_ENV="production", SECRET_KEY="k" * 48, FRONTEND_URL="https://x.vercel.app"
+    )
+    assert r.returncode != 0 and "TURNSTILE_SECRET_KEY" in r.stderr
+
+
+def test_prod_config_locks_down_cors_and_cookies():
+    r = _import_config(
+        APP_ENV="production",
+        SECRET_KEY="k" * 48,
+        FRONTEND_URL="https://x.vercel.app",
+        TURNSTILE_SECRET_KEY="test-turnstile-secret",
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout.split() == ["True", "None", "True"]
@@ -245,6 +262,7 @@ def test_prod_disables_api_docs():
         SECRET_KEY="k" * 48,
         FRONTEND_URL="https://x.vercel.app",
         DATABASE_URL=TEST_DB,
+        TURNSTILE_SECRET_KEY="test-turnstile-secret",
     )
     code = "from app.main import app; print(app.docs_url, app.openapi_url)"
     r = subprocess.run(

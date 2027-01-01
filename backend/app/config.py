@@ -34,6 +34,12 @@ if COOKIE_SAMESITE not in {"strict", "lax", "none"}:
 if COOKIE_SAMESITE == "none" and not COOKIE_SECURE:
     raise RuntimeError("COOKIE_SAMESITE=none requires an https FRONTEND_URL")
 
+# Cloudflare Turnstile bot check on sign-up (and on login once an email is rate
+# limited). Optional in development and tests, where the check is skipped.
+TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
+if IS_PROD and not TURNSTILE_SECRET_KEY:
+    raise RuntimeError("TURNSTILE_SECRET_KEY must be set in production")
+
 # CORS: only the configured frontend in prod; any localhost port in dev.
 CORS_ORIGINS = [FRONTEND_URL]
 CORS_ORIGIN_REGEX = None if IS_PROD else r"^http://(localhost|127\.0\.0\.1):\d+$"
