@@ -4,6 +4,7 @@ Everything environment-dependent lives here so production guarantees are
 enforced in one place at import time (fail fast on a bad deploy rather than
 serving traffic in an insecure state).
 """
+
 import os
 
 from dotenv import load_dotenv
@@ -41,7 +42,12 @@ CORS_ORIGIN_REGEX = None if IS_PROD else r"^http://(localhost|127\.0\.0\.1):\d+$
 MAX_BODY_BYTES = int(os.getenv("MAX_BODY_BYTES", str(64 * 1024)))
 
 # Rate limits (per process). Tunable via env without a redeploy of code.
-LOGIN_LIMIT_PER_IP = int(os.getenv("LOGIN_LIMIT_PER_IP", "20"))          # per 5 min
-LOGIN_LIMIT_PER_EMAIL = int(os.getenv("LOGIN_LIMIT_PER_EMAIL", "10"))    # per 15 min
-REGISTER_LIMIT_PER_IP = int(os.getenv("REGISTER_LIMIT_PER_IP", "5"))     # per hour
-REFRESH_LIMIT_PER_IP = int(os.getenv("REFRESH_LIMIT_PER_IP", "60"))      # per min
+# Railway sees every request proxied by Vercel as coming from a Vercel egress
+# IP, so the per-IP limits below are shared by all users of the site. Real
+# per-client limits on /login and /register live in the Vercel firewall; these
+# are ceilings high enough that normal traffic can't lock everyone out, while
+# still capping scripts that hit the Railway URL directly.
+LOGIN_LIMIT_PER_IP = int(os.getenv("LOGIN_LIMIT_PER_IP", "300"))  # per 5 min
+LOGIN_LIMIT_PER_EMAIL = int(os.getenv("LOGIN_LIMIT_PER_EMAIL", "10"))  # per 15 min
+REGISTER_LIMIT_PER_IP = int(os.getenv("REGISTER_LIMIT_PER_IP", "50"))  # per hour
+REFRESH_LIMIT_PER_IP = int(os.getenv("REFRESH_LIMIT_PER_IP", "600"))  # per min
