@@ -204,6 +204,8 @@ _MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));",
     # 14: upload_count belonged to the removed CSV import and is never read
     "ALTER TABLE users DROP COLUMN IF EXISTS upload_count;",
+    # 15: refresh-token rotation marks the replaced token instead of deleting it
+    "ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMP;",
 ]
 
 
