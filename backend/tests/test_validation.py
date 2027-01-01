@@ -54,6 +54,26 @@ def test_amount_rounded_to_cents_and_precise(client, alice):
     assert got["Precise"] == 12.99  # NUMERIC, not float4 (would be 12.98999977)
 
 
+def test_amount_rounds_half_up_to_cents(client, alice):
+    # A float would round 2.675 down to 2.67 (it is stored as 2.67499999...).
+    assert add_txn(client, alice, amount=2.675)["amount"] == 2.68
+
+
+def test_fixed_cost_total_is_exact(client, alice):
+    for i, amount in enumerate([0.1, 0.2, 0.7]):
+        r = client.post(
+            "/fixed-costs",
+            json={
+                "display_name": f"FC {i}",
+                "merchant_pattern": f"P{i}",
+                "monthly_amount": amount,
+            },
+            headers=alice,
+        )
+        assert r.status_code == 201
+    assert client.get("/fixed-costs", headers=alice).json()["total"] == 1.0
+
+
 def test_large_amount_keeps_cents(client, alice):
     t = add_txn(client, alice, amount=123456.78)
     assert client.get("/transactions", headers=alice).json()[0]["amount"] == 123456.78
