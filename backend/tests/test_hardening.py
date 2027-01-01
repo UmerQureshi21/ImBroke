@@ -166,6 +166,18 @@ def test_migrations_idempotent_and_no_personal_seed(client, alice, db):
         assert cur.fetchone()[0] == "numeric"
 
 
+def test_legacy_upload_count_column_dropped(db):
+    with db.cursor() as cur:
+        cur.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS upload_count INTEGER DEFAULT 0"
+        )
+        database.init_db()
+        cur.execute(
+            "SELECT count(*) FROM information_schema.columns WHERE table_name='users' AND column_name='upload_count'"
+        )
+        assert cur.fetchone()[0] == 0
+
+
 def test_legacy_real_columns_migrated(db):
     with db.cursor() as cur:
         cur.execute("ALTER TABLE transactions ALTER COLUMN amount TYPE REAL")
