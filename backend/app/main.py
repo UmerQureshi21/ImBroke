@@ -50,6 +50,11 @@ DEFAULT_CATEGORIES = [
 
 REFRESH_COOKIE = "refresh_token"
 
+# Per-user row caps: accounts are free, so without these one script could grow
+# the database without bound and make GET /transactions load millions of rows.
+MAX_TRANSACTIONS_PER_USER = 20_000
+MAX_BUDGETS_PER_USER = 100
+
 login_ip_limiter = RateLimiter(config.LOGIN_LIMIT_PER_IP, 5 * 60)
 login_email_limiter = RateLimiter(config.LOGIN_LIMIT_PER_EMAIL, 15 * 60)
 register_ip_limiter = RateLimiter(config.REGISTER_LIMIT_PER_IP, 60 * 60)
@@ -406,6 +411,16 @@ def get_budgets(user_id: int = Depends(get_current_user)):
 def upsert_budget(budget: BudgetIn, user_id: int = Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
+            "SELECT count(*) AS n, bool_or(category = %s) AS present FROM budgets WHERE user_id = %s",
+            (budget.category, user_id),
+        )
+        row = cur.fetchone()
+        if not row["present"] and row["n"] >= MAX_BUDGETS_PER_USER:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Budget limit reached ({MAX_BUDGETS_PER_USER}).",
+            )
+        cur.execute(
             """INSERT INTO budgets (user_id, category, monthly_limit) VALUES (%s, %s, %s)
                ON CONFLICT (user_id, category) DO UPDATE SET monthly_limit = EXCLUDED.monthly_limit""",
             (user_id, budget.category, budget.monthly_limit),
@@ -523,6 +538,14 @@ def get_transactions(user_id: int = Depends(get_current_user)):
 @app.post("/transactions", status_code=status.HTTP_200_OK)
 def add_transaction(txn: TransactionIn, user_id: int = Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM transactions WHERE user_id = %s", (user_id,)
+        )
+        if cur.fetchone()["n"] >= MAX_TRANSACTIONS_PER_USER:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Transaction limit reached ({MAX_TRANSACTIONS_PER_USER}).",
+            )
         cur.execute(
             """INSERT INTO transactions (user_id, date, merchant, amount, category) VALUES (%s, %s, %s, %s, %s)
                ON CONFLICT (user_id, date, merchant, amount) DO NOTHING
