@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { apiFetch, errorMessage } from '../api'
+import Turnstile from '../components/Turnstile'
 
 export default function LoginPage() {
   const { login, token, loading: authLoading } = useAuth()
@@ -19,6 +20,15 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
+
+  // Turnstile: always on sign-up; on login only once the server asks (428) after repeated failures.
+  const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? ''
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [captchaRequested, setCaptchaRequested] = useState(false)
+  const [widgetKey, setWidgetKey] = useState(0)
+  const isDesktop = useIsDesktop()
+  const showWidget = siteKey !== '' && (mode === 'register' || captchaRequested)
+  const onWidgetError = useCallback((message: string) => setError(message), [])
 
   const switchMode = (m: 'login' | 'register') => {
     setMode(m)
@@ -39,6 +49,7 @@ export default function LoginPage() {
     e.preventDefault()
     const validationError = validate()
     if (validationError) { setError(validationError); return }
+    if (showWidget && !turnstileToken) { setError('Please complete the bot check.'); return }
     setSubmitting(true)
     setError('')
     try {
@@ -47,8 +58,14 @@ export default function LoginPage() {
         : { email, password }
       const res = await apiFetch(`/${mode}`, {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(turnstileToken ? { ...payload, turnstile_token: turnstileToken } : payload),
       })
+      if (turnstileToken) {
+        // Tokens are single-use: show a fresh widget for the next attempt.
+        setTurnstileToken(null)
+        setWidgetKey(k => k + 1)
+      }
+      if (res.status === 428) setCaptchaRequested(true)
       if (!res.ok) throw new Error(await errorMessage(res))
       const data = await res.json()
       login(data.access_token, data.name)
@@ -177,6 +194,9 @@ export default function LoginPage() {
             </div>
           )}
 
+          {showWidget && !isDesktop && (
+            <Turnstile key={widgetKey} siteKey={siteKey} onToken={setTurnstileToken} onLoadError={onWidgetError} />
+          )}
           {error && <p className="text-xs text-red-600 font-light">{error}</p>}
 
           <button
@@ -286,6 +306,9 @@ export default function LoginPage() {
                 </div>
               )}
 
+              {showWidget && isDesktop && (
+                <Turnstile key={widgetKey} siteKey={siteKey} onToken={setTurnstileToken} onLoadError={onWidgetError} />
+              )}
               {error && <p className="text-xs text-red-600 font-light">{error}</p>}
 
               <button
@@ -314,4 +337,18 @@ export default function LoginPage() {
       </div>
     </div>
   )
+}
+
+/** The page renders separate phone and desktop forms; the widget goes only in the visible one. */
+function useIsDesktop(): boolean {
+  const query = '(min-width: 640px)'
+  const [isDesktop, setIsDesktop] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(query).matches)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mql = window.matchMedia(query)
+    const onChange = () => setIsDesktop(mql.matches)
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [])
+  return isDesktop
 }

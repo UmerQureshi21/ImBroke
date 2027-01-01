@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -131,5 +131,76 @@ describe('AuthProvider dev auto-login', () => {
     await screen.findAllByText(/welcome back/i)
     await new Promise(r => setTimeout(r, 20))
     expect(calls.some(c => c.path === '/login')).toBe(false)
+  })
+})
+
+describe('LoginPage bot check', () => {
+  let issued = 0
+  beforeEach(() => {
+    issued = 0
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key')
+    window.turnstile = {
+      render: (_el, opts) => { opts.callback(`tok-${++issued}`); return `w${issued}` },
+      remove: () => {},
+    }
+  })
+  afterEach(() => {
+    delete window.turnstile
+  })
+
+  async function fillRegister(form: ReturnType<typeof renderLogin>) {
+    await userEvent.type(form.getByPlaceholderText('Your name'), 'New')
+    await userEvent.type(form.getByPlaceholderText('Enter your email'), 'new@example.com')
+    await userEvent.type(form.getByPlaceholderText('Enter your password'), 'password123')
+    await userEvent.type(form.getByPlaceholderText('••••••••'), 'password123')
+  }
+
+  it('sends the Turnstile token with sign-up', async () => {
+    const { calls } = mockApi({
+      'POST /refresh': { status: 401 },
+      'POST /register': { status: 201, body: { access_token: 'tok', name: 'New' } },
+    })
+    renderLogin()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Sign Up' })[0])
+    const form = within(document.querySelectorAll('form')[0] as HTMLElement)
+    expect(form.getByTestId('turnstile')).toBeInTheDocument()
+    await fillRegister(form)
+    await userEvent.click(form.getByRole('button', { name: 'Create Account' }))
+    expect(await screen.findByText('DASHBOARD')).toBeInTheDocument()
+    expect(calls.find(c => c.path === '/register')?.body).toMatchObject({ turnstile_token: 'tok-1' })
+  })
+
+  it('renders only one widget, in the visible form', async () => {
+    mockApi({ 'POST /refresh': { status: 401 } })
+    renderLogin()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Sign Up' })[0])
+    expect(screen.getAllByTestId('turnstile')).toHaveLength(1)
+  })
+
+  it('shows no widget on login until the server asks for one', async () => {
+    mockApi({ 'POST /refresh': { status: 401 } })
+    const form = renderLogin()
+    expect(form.queryByTestId('turnstile')).toBeNull()
+  })
+
+  it('asks for the bot check after a 428 and sends a fresh token on retry', async () => {
+    let n = 0
+    const { calls } = mockApi({
+      'POST /refresh': { status: 401 },
+      'POST /login': () => (n++ === 0
+        ? { status: 428, body: { detail: 'Please complete the bot check.' } }
+        : { body: { access_token: 'tok', name: 'Alice' } }),
+    })
+    const form = renderLogin()
+    await userEvent.type(form.getByPlaceholderText('Enter your email'), 'alice@example.com')
+    await userEvent.type(form.getByPlaceholderText('Enter your password'), 'password123')
+    await userEvent.click(form.getByRole('button', { name: 'Sign In' }))
+    expect(await form.findByText('Please complete the bot check.')).toBeInTheDocument()
+    expect(form.getByTestId('turnstile')).toBeInTheDocument()
+    await userEvent.click(form.getByRole('button', { name: 'Sign In' }))
+    expect(await screen.findByText('DASHBOARD')).toBeInTheDocument()
+    const logins = calls.filter(c => c.path === '/login')
+    expect(logins[0].body).not.toHaveProperty('turnstile_token')
+    expect(logins[1].body).toMatchObject({ turnstile_token: 'tok-1' })
   })
 })
