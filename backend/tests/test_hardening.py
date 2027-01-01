@@ -66,6 +66,28 @@ def test_body_size_limit(client, alice):
     assert r.status_code == 413
 
 
+def test_chunked_body_over_limit_rejected(client, alice):
+    # A generator body is sent chunked, with no Content-Length header.
+    chunks = (b"x" * 16 * 1024 for _ in range(8))
+    r = client.post(
+        "/categories",
+        content=chunks,
+        headers={**alice, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413
+    assert r.json() == {"detail": "Request body too large."}
+
+
+def test_chunked_body_under_limit_accepted(client, alice):
+    chunks = (part for part in [b'{"name": ', b'"Groceries"}'])
+    r = client.post(
+        "/categories",
+        content=chunks,
+        headers={**alice, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 201
+
+
 def test_login_rate_limited_per_email(client, alice):
     codes = [
         client.post(

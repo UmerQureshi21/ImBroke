@@ -23,6 +23,7 @@ from .auth import (
     hash_refresh_token,
     verify_password,
 )
+from .bodylimit import BodySizeLimitMiddleware
 from .database import close_pool, get_conn, init_db
 from .ratelimit import RateLimiter, client_ip
 
@@ -83,6 +84,7 @@ app = FastAPI(
     openapi_url=None if config.IS_PROD else "/openapi.json",
 )
 
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=config.MAX_BODY_BYTES)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
