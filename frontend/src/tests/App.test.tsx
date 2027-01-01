@@ -131,3 +131,28 @@ describe('CategorySettings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('name: String should have at most 50 characters')
   })
 })
+
+describe('App load errors', () => {
+  it('shows an error instead of an empty account when loading fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockApi({ ...baseRoutes, 'GET /transactions': { status: 500, body: { detail: 'Internal server error.' } } })
+    renderApp()
+    const alert = await screen.findByText("Couldn't load your data. Check your connection and try again.")
+    expect(alert.closest('[role="alert"]')).not.toBeNull()
+  })
+
+  it('retries and clears the error once loading succeeds', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let n = 0
+    mockApi({
+      ...baseRoutes,
+      'GET /transactions': () => (n++ === 0 ? { status: 500 } : { body: txns }),
+    })
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't load your data. Check your connection and try again.")).toBeNull(),
+    )
+    expect((await screen.findAllByText(SCRIPT.slice(0, 50))).length).toBeGreaterThan(0)
+  })
+})

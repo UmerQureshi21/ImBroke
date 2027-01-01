@@ -109,14 +109,35 @@ export async function errorMessage(res: Response, fallback = 'Something went wro
   return fallback
 }
 
-/** GET JSON, returning `fallback` on any HTTP or parse error instead of throwing. */
-export async function getJson<T>(path: string, fallback: T, isValid: (v: unknown) => boolean): Promise<T> {
-  try {
-    const res = await apiFetch(path)
-    if (!res.ok) return fallback
-    const data: unknown = await res.json()
-    return isValid(data) ? (data as T) : fallback
-  } catch {
-    return fallback
+/** A GET that failed: HTTP error, unexpected body shape, or network failure. */
+export class LoadError extends Error {
+  readonly path: string
+
+  constructor(path: string, reason: string) {
+    super(`Loading ${path} failed: ${reason}`)
+    this.name = 'LoadError'
+    this.path = path
   }
+}
+
+/** Message shown when data can't be loaded, so a failure never looks like an empty account. */
+export const LOAD_ERROR_MESSAGE = "Couldn't load your data. Check your connection and try again."
+
+/** GET JSON and check its shape. Throws LoadError on any failure instead of returning a fallback. */
+export async function fetchJson<T>(path: string, isValid: (v: unknown) => boolean): Promise<T> {
+  let res: Response
+  try {
+    res = await apiFetch(path)
+  } catch (err) {
+    throw new LoadError(path, err instanceof Error ? err.message : 'network error')
+  }
+  if (!res.ok) throw new LoadError(path, `HTTP ${res.status}`)
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    throw new LoadError(path, 'response is not JSON')
+  }
+  if (!isValid(data)) throw new LoadError(path, 'unexpected response shape')
+  return data as T
 }

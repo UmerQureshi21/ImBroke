@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { Transaction, CategorySummary } from './types'
-import { getJson } from './api'
+import { fetchJson, LOAD_ERROR_MESSAGE } from './api'
 import { useAuth } from './context/AuthContext'
 import SummaryCards from './components/SummaryCards'
 import CategoryCard from './components/CategoryCard'
@@ -17,6 +17,7 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [budgets, setBudgets] = useState<Record<string, number>>({})
   const [categories, setCategories] = useState<string[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'daily' | 'fixed'>('overview')
@@ -27,26 +28,35 @@ export default function App() {
     categoryColorMap[cat] = overrides[cat] ?? DEFAULT_PALETTE[i % DEFAULT_PALETTE.length]
   })
 
-  // Each fetch falls back to the previous state shape on error so a failed
-  // request (expired session, 5xx, network) can never crash the render.
-  const fetchTransactions = async () => {
-    setTransactions(await getJson<Transaction[]>('/transactions', [], Array.isArray))
+  // A failed request (5xx, network, bad shape) shows an error banner with a
+  // retry, instead of rendering as an account with no data.
+  const load = async <T,>(path: string, isValid: (v: unknown) => boolean, set: (v: T) => void) => {
+    try {
+      set(await fetchJson<T>(path, isValid))
+    } catch (err) {
+      console.error(err)
+      setLoadError(LOAD_ERROR_MESSAGE)
+    }
   }
 
-  const fetchBudgets = async () => {
-    setBudgets(await getJson<Record<string, number>>('/budgets', {}, v => typeof v === 'object' && v !== null && !Array.isArray(v)))
-  }
+  const fetchTransactions = () => load<Transaction[]>('/transactions', Array.isArray, setTransactions)
 
-  const fetchCategories = async () => {
-    setCategories(await getJson<string[]>('/categories', [], Array.isArray))
-  }
+  const fetchBudgets = () =>
+    load<Record<string, number>>('/budgets', v => typeof v === 'object' && v !== null && !Array.isArray(v), setBudgets)
+
+  const fetchCategories = () => load<string[]>('/categories', Array.isArray, setCategories)
 
   const refreshSettings = () => { fetchCategories(); fetchBudgets() }
 
-  useEffect(() => {
+  const loadAll = () => {
+    setLoadError(null)
     fetchTransactions()
     fetchBudgets()
     fetchCategories()
+  }
+
+  useEffect(() => {
+    loadAll()
   }, [])
 
   const availableMonths = [...new Set(transactions.map(t => t.date.slice(0, 7)))].sort()
@@ -118,6 +128,15 @@ export default function App() {
           <p className="mt-3 text-sm text-gray-500">Welcome back, <span className="font-normal text-gray-700">{userName}</span></p>
         )}
       </header>
+
+      {loadError && (
+        <div role="alert" className="mb-6 flex items-center gap-3 text-xs text-red-600 font-light">
+          <span>{loadError}</span>
+          <button type="button" onClick={loadAll} className="shrink-0 underline cursor-pointer -my-3 px-2 py-3">
+            Try again
+          </button>
+        </div>
+      )}
 
       <CategorySettings categories={categories} budgets={budgets} categoryColors={categoryColorMap} onColorChange={setColor} onRefresh={refreshSettings} />
       <ManualEntry categories={categories} onSave={fetchTransactions} />

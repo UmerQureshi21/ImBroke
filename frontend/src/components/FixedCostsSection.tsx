@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { Transaction } from '../types'
-import { apiFetch, errorMessage, getJson } from '../api'
+import { apiFetch, errorMessage, fetchJson, LOAD_ERROR_MESSAGE } from '../api'
 
 interface FixedCost {
   id: number
@@ -40,13 +40,17 @@ export default function FixedCostsSection({ transactions }: Props) {
   const [editDraft, setEditDraft] = useState<Partial<FixedCost>>({})
 
   const fetchItems = async () => {
-    const data = await getJson<{ items: FixedCost[]; total: number }>(
-      '/fixed-costs',
-      { items: [], total: 0 },
-      v => Array.isArray((v as { items?: unknown })?.items),
-    )
-    setItems(data.items)
-    setTotal(data.total)
+    try {
+      const data = await fetchJson<{ items: FixedCost[]; total: number }>(
+        '/fixed-costs',
+        v => Array.isArray((v as { items?: unknown })?.items),
+      )
+      setItems(data.items)
+      setTotal(data.total)
+    } catch (err) {
+      console.error(err)
+      setError(LOAD_ERROR_MESSAGE)
+    }
   }
 
   const mutate = async (path: string, init: RequestInit) => {
