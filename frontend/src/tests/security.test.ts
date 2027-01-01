@@ -75,7 +75,10 @@ describe('deployment config', () => {
   })
 
   it('CSP is strict', () => {
-    expect(csp).toMatch(/script-src 'self'(;|$)/)
+    // Only our own scripts plus Cloudflare Turnstile; nothing inline.
+    expect(csp).toMatch(/script-src 'self' https:\/\/challenges\.cloudflare\.com(;|$)/)
+    expect(csp).toMatch(/frame-src https:\/\/challenges\.cloudflare\.com(;|$)/)
+    expect(csp).not.toMatch(/unsafe-inline'[^;]*;?\s*$|script-src[^;]*unsafe-inline/)
     expect(csp).not.toMatch(/unsafe-eval/)
     expect(csp).toMatch(/frame-ancestors 'none'/)
     expect(csp).toMatch(/object-src 'none'/)
