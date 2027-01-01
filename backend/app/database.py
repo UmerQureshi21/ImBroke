@@ -119,17 +119,7 @@ _MIGRATIONS = [
         END IF;
     END $$;
     """,
-    # 5: add upload_count to users
-    """
-    DO $$ BEGIN
-        IF NOT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_name = 'users' AND column_name = 'upload_count'
-        ) THEN
-            ALTER TABLE users ADD COLUMN upload_count INTEGER DEFAULT 0;
-        END IF;
-    END $$;
-    """,
+    # 5: (removed) added users.upload_count for the deleted CSV import; dropped by 14.
     # 6: add name column to users
     """
     DO $$ BEGIN
@@ -212,6 +202,8 @@ _MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_fixed_costs_user_id ON fixed_costs(user_id);",
     # 13: case-insensitive email lookups (login/register normalise to lower)
     "CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));",
+    # 14: upload_count belonged to the removed CSV import and is never read
+    "ALTER TABLE users DROP COLUMN IF EXISTS upload_count;",
 ]
 
 
