@@ -3,13 +3,16 @@
 Set TEST_DATABASE_URL to override. The database name MUST end in "_test";
 the suite refuses to run otherwise so it can never wipe a real database.
 """
+
 import os
 import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql://localhost:5432/budgeter_test")
+TEST_DB = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql://localhost:5432/budgeter_test"
+)
 _dbname = urlparse(TEST_DB).path.lstrip("/")
 if not _dbname.endswith("_test"):
     raise RuntimeError(f"Refusing to run tests against non-test database {_dbname!r}")
@@ -20,11 +23,11 @@ os.environ["SECRET_KEY"] = "test-secret-key-for-testing-only-0123456789abcdef"
 os.environ["APP_ENV"] = "test"
 os.environ["FRONTEND_URL"] = "http://localhost:5175"
 
-import psycopg2  # noqa: E402
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+import psycopg2
+import pytest
+from fastapi.testclient import TestClient
 
-from app import main  # noqa: E402
+from app import main
 
 TABLES = "refresh_tokens, fixed_costs, budgets, categories, transactions, users"
 
@@ -64,8 +67,12 @@ def db():
     conn.close()
 
 
-def register(client, email="alice@example.com", password="correct-horse-1", name="Alice"):
-    r = client.post("/register", json={"email": email, "password": password, "name": name})
+def register(
+    client, email="alice@example.com", password="correct-horse-1", name="Alice"
+):
+    r = client.post(
+        "/register", json={"email": email, "password": password, "name": name}
+    )
     assert r.status_code == 201, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -83,7 +90,12 @@ def bob(client):
 
 
 def add_txn(client, headers, **overrides):
-    body = {"date": "2026-06-15", "merchant": "Tim Hortons", "amount": 4.75, "category": "Tim Hortons"}
+    body = {
+        "date": "2026-06-15",
+        "merchant": "Tim Hortons",
+        "amount": 4.75,
+        "category": "Tim Hortons",
+    }
     body.update(overrides)
     r = client.post("/transactions", json=body, headers=headers)
     assert r.status_code == 200, r.text
