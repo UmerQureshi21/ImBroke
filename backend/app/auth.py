@@ -1,6 +1,7 @@
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 import bcrypt
 import jwt
@@ -41,7 +42,7 @@ def burn_password_check() -> None:
 
 
 def create_access_token(user_id: int) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "iat": now,
@@ -67,7 +68,9 @@ _UNAUTHORIZED = HTTPException(
 )
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> int:
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> int:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise _UNAUTHORIZED
     try:

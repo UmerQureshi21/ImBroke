@@ -1,7 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
-from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import psycopg2.errors
@@ -38,8 +38,14 @@ logger = logging.getLogger("budgeter")
 # this service. tests/test_llm_disabled.py guards against it coming back.
 
 DEFAULT_CATEGORIES = [
-    'Dining Out', 'Entertainment', 'Health & Wellness', 'Other',
-    'Personal Care', 'Shopping', 'Tim Hortons', 'Transport',
+    "Dining Out",
+    "Entertainment",
+    "Health & Wellness",
+    "Other",
+    "Personal Care",
+    "Shopping",
+    "Tim Hortons",
+    "Transport",
 ]
 
 REFRESH_COOKIE = "refresh_token"
@@ -48,7 +54,12 @@ login_ip_limiter = RateLimiter(config.LOGIN_LIMIT_PER_IP, 5 * 60)
 login_email_limiter = RateLimiter(config.LOGIN_LIMIT_PER_EMAIL, 15 * 60)
 register_ip_limiter = RateLimiter(config.REGISTER_LIMIT_PER_IP, 60 * 60)
 refresh_ip_limiter = RateLimiter(config.REFRESH_LIMIT_PER_IP, 60)
-ALL_LIMITERS = (login_ip_limiter, login_email_limiter, register_ip_limiter, refresh_ip_limiter)
+ALL_LIMITERS = (
+    login_ip_limiter,
+    login_email_limiter,
+    register_ip_limiter,
+    refresh_ip_limiter,
+)
 
 
 @asynccontextmanager
@@ -107,10 +118,16 @@ async def validation_error(_request: Request, exc: RequestValidationError):
     # (NaN/Infinity crash the default handler -> 500) and reflecting attacker
     # payloads is pointless. Field location + message is enough for the UI.
     errors = [
-        {"loc": [str(p) for p in e.get("loc", ())], "msg": str(e.get("msg", "Invalid value")), "type": e.get("type", "")}
+        {
+            "loc": [str(p) for p in e.get("loc", ())],
+            "msg": str(e.get("msg", "Invalid value")),
+            "type": e.get("type", ""),
+        }
         for e in exc.errors()
     ]
-    return JSONResponse({"detail": "Invalid request.", "errors": errors}, status_code=422)
+    return JSONResponse(
+        {"detail": "Invalid request.", "errors": errors}, status_code=422
+    )
 
 
 @app.exception_handler(Exception)
@@ -138,7 +155,12 @@ _NO_CTRL = r"^[^\x00-\x1f\x7f]+$"
 
 
 def _text(max_len: int):
-    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=max_len, pattern=_NO_CTRL)]
+    return Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=max_len, pattern=_NO_CTRL
+        ),
+    ]
 
 
 Merchant = _text(200)
@@ -151,7 +173,11 @@ def _money_2dp(v: float) -> float:
     return round(v, 2)
 
 
-Money = Annotated[float, Field(ge=0.01, le=10_000_000, allow_inf_nan=False), AfterValidator(_money_2dp)]
+Money = Annotated[
+    float,
+    Field(ge=0.01, le=10_000_000, allow_inf_nan=False),
+    AfterValidator(_money_2dp),
+]
 
 
 def _valid_iso_date(v: str) -> str:
@@ -164,7 +190,11 @@ def _valid_iso_date(v: str) -> str:
     return d.isoformat()
 
 
-IsoDate = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{4}-\d{2}-\d{2}$"), AfterValidator(_valid_iso_date)]
+IsoDate = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    AfterValidator(_valid_iso_date),
+]
 
 
 def _lower(v: str) -> str:
@@ -173,7 +203,12 @@ def _lower(v: str) -> str:
 
 Email = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=3, max_length=254, pattern=r"^[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+$"),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+$",
+    ),
     AfterValidator(_lower),
 ]
 
@@ -186,7 +221,11 @@ def _password_policy(v: str) -> str:
     return v
 
 
-NewPassword = Annotated[str, Field(min_length=8, max_length=BCRYPT_MAX_BYTES), AfterValidator(_password_policy)]
+NewPassword = Annotated[
+    str,
+    Field(min_length=8, max_length=BCRYPT_MAX_BYTES),
+    AfterValidator(_password_policy),
+]
 
 
 DbId = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -199,6 +238,7 @@ class StrictModel(BaseModel):
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
 
+
 class RegisterIn(StrictModel):
     email: Email
     password: NewPassword
@@ -206,7 +246,11 @@ class RegisterIn(StrictModel):
 
 
 class LoginIn(StrictModel):
-    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254), AfterValidator(_lower)]
+    email: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=254),
+        AfterValidator(_lower),
+    ]
     password: Annotated[str, Field(min_length=1, max_length=1024)]
 
 
@@ -236,13 +280,12 @@ def _issue_tokens(user_id: int, name: str, response: Response) -> dict:
     """Create an access + refresh token pair, persist the refresh token hash, and set it as an HttpOnly cookie."""
     access_token = create_access_token(user_id)
     refresh_token = create_refresh_token()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (%s, %s, %s)",
-                (user_id, hash_refresh_token(refresh_token), expires_at),
-            )
+    expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (%s, %s, %s)",
+            (user_id, hash_refresh_token(refresh_token), expires_at),
+        )
     _set_refresh_cookie(response, refresh_token)
     return {"access_token": access_token, "token_type": "bearer", "name": name}
 
@@ -251,21 +294,20 @@ def _issue_tokens(user_id: int, name: str, response: Response) -> dict:
 def register(body: RegisterIn, request: Request, response: Response):
     register_ip_limiter.check(client_ip(request))
     try:
-        with get_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id FROM users WHERE lower(email) = %s", (body.email,))
-                if cur.fetchone():
-                    raise HTTPException(status_code=409, detail="Email already registered.")
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT id FROM users WHERE lower(email) = %s", (body.email,))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="Email already registered.")
+            cur.execute(
+                "INSERT INTO users (email, hashed_password, name) VALUES (%s, %s, %s) RETURNING id",
+                (body.email, hash_password(body.password), body.name),
+            )
+            user_id = cur.fetchone()["id"]
+            for cat in DEFAULT_CATEGORIES:
                 cur.execute(
-                    "INSERT INTO users (email, hashed_password, name) VALUES (%s, %s, %s) RETURNING id",
-                    (body.email, hash_password(body.password), body.name),
+                    "INSERT INTO categories (user_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (user_id, cat),
                 )
-                user_id = cur.fetchone()["id"]
-                for cat in DEFAULT_CATEGORIES:
-                    cur.execute(
-                        "INSERT INTO categories (user_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                        (user_id, cat),
-                    )
     except psycopg2.errors.UniqueViolation:
         raise HTTPException(status_code=409, detail="Email already registered.")
     logger.info("User registered (id=%s)", user_id)
@@ -276,13 +318,12 @@ def register(body: RegisterIn, request: Request, response: Response):
 def login(body: LoginIn, request: Request, response: Response):
     login_ip_limiter.check(client_ip(request))
     login_email_limiter.check(body.email)
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, hashed_password, name FROM users WHERE lower(email) = %s ORDER BY id LIMIT 1",
-                (body.email,),
-            )
-            row = cur.fetchone()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, hashed_password, name FROM users WHERE lower(email) = %s ORDER BY id LIMIT 1",
+            (body.email,),
+        )
+        row = cur.fetchone()
     if not row:
         burn_password_check()
         raise HTTPException(status_code=401, detail="Invalid email or password.")
@@ -298,20 +339,23 @@ def refresh(request: Request):
     refresh_token = request.cookies.get(REFRESH_COOKIE)
     if not refresh_token or len(refresh_token) > 256:
         raise HTTPException(status_code=401, detail="No refresh token.")
-    now = datetime.now(timezone.utc)
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM refresh_tokens WHERE expires_at < %s", (now,))
-            cur.execute(
-                """SELECT u.id, u.name FROM refresh_tokens rt
+    now = datetime.now(UTC)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM refresh_tokens WHERE expires_at < %s", (now,))
+        cur.execute(
+            """SELECT u.id, u.name FROM refresh_tokens rt
                    JOIN users u ON u.id = rt.user_id
                    WHERE rt.token = %s AND rt.expires_at >= %s""",
-                (hash_refresh_token(refresh_token), now),
-            )
-            row = cur.fetchone()
+            (hash_refresh_token(refresh_token), now),
+        )
+        row = cur.fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
-    return {"access_token": create_access_token(row["id"]), "token_type": "bearer", "name": row["name"]}
+    return {
+        "access_token": create_access_token(row["id"]),
+        "token_type": "bearer",
+        "name": row["name"],
+    }
 
 
 @app.post("/logout")
@@ -320,25 +364,27 @@ def logout(request: Request, response: Response):
     # so logout still works when the short-lived access token has expired.
     refresh_token = request.cookies.get(REFRESH_COOKIE)
     if refresh_token and len(refresh_token) <= 256:
-        with get_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute("DELETE FROM refresh_tokens WHERE token = %s", (hash_refresh_token(refresh_token),))
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM refresh_tokens WHERE token = %s",
+                (hash_refresh_token(refresh_token),),
+            )
     _clear_refresh_cookie(response)
     return {"message": "Logged out."}
 
 
 @app.get("/me")
 def me(user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT name FROM users WHERE id = %s", (user_id,))
-            row = cur.fetchone()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT name FROM users WHERE id = %s", (user_id,))
+        row = cur.fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return {"name": row["name"]}
 
 
 # ── Budgets ───────────────────────────────────────────────────────────────────
+
 
 class BudgetIn(StrictModel):
     category: CategoryName
@@ -347,22 +393,23 @@ class BudgetIn(StrictModel):
 
 @app.get("/budgets")
 def get_budgets(user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT category, monthly_limit FROM budgets WHERE user_id = %s", (user_id,))
-            rows = cur.fetchall()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT category, monthly_limit FROM budgets WHERE user_id = %s",
+            (user_id,),
+        )
+        rows = cur.fetchall()
     return {r["category"]: float(r["monthly_limit"]) for r in rows}
 
 
 @app.post("/budgets")
 def upsert_budget(budget: BudgetIn, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """INSERT INTO budgets (user_id, category, monthly_limit) VALUES (%s, %s, %s)
-                   ON CONFLICT (user_id, category) DO UPDATE SET monthly_limit = EXCLUDED.monthly_limit""",
-                (user_id, budget.category, budget.monthly_limit),
-            )
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO budgets (user_id, category, monthly_limit) VALUES (%s, %s, %s)
+               ON CONFLICT (user_id, category) DO UPDATE SET monthly_limit = EXCLUDED.monthly_limit""",
+            (user_id, budget.category, budget.monthly_limit),
+        )
     return {"category": budget.category, "monthly_limit": budget.monthly_limit}
 
 
@@ -370,13 +417,16 @@ def upsert_budget(budget: BudgetIn, user_id: int = Depends(get_current_user)):
 def delete_budget(category: str, user_id: int = Depends(get_current_user)):
     if len(category) > 50:
         raise HTTPException(status_code=422, detail="Category name too long.")
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM budgets WHERE user_id = %s AND category = %s", (user_id, category))
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM budgets WHERE user_id = %s AND category = %s",
+            (user_id, category),
+        )
     return {"deleted": category}
 
 
 # ── Categories ────────────────────────────────────────────────────────────────
+
 
 class CategoryIn(StrictModel):
     name: CategoryName
@@ -384,24 +434,27 @@ class CategoryIn(StrictModel):
 
 @app.get("/categories")
 def get_categories(user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT name FROM categories WHERE user_id = %s ORDER BY name", (user_id,))
-            rows = cur.fetchall()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT name FROM categories WHERE user_id = %s ORDER BY name",
+            (user_id,),
+        )
+        rows = cur.fetchall()
     return [r["name"] for r in rows]
 
 
 @app.post("/categories", status_code=status.HTTP_201_CREATED)
 def add_category(cat: CategoryIn, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*) AS n FROM categories WHERE user_id = %s", (user_id,))
-            if cur.fetchone()["n"] >= 100:
-                raise HTTPException(status_code=400, detail="Category limit reached (100).")
-            cur.execute(
-                "INSERT INTO categories (user_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                (user_id, cat.name),
-            )
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM categories WHERE user_id = %s", (user_id,)
+        )
+        if cur.fetchone()["n"] >= 100:
+            raise HTTPException(status_code=400, detail="Category limit reached (100).")
+        cur.execute(
+            "INSERT INTO categories (user_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (user_id, cat.name),
+        )
     return {"name": cat.name}
 
 
@@ -409,14 +462,20 @@ def add_category(cat: CategoryIn, user_id: int = Depends(get_current_user)):
 def delete_category(name: str, user_id: int = Depends(get_current_user)):
     if len(name) > 50:
         raise HTTPException(status_code=422, detail="Category name too long.")
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM categories WHERE user_id = %s AND name = %s", (user_id, name))
-            cur.execute("DELETE FROM budgets WHERE user_id = %s AND category = %s", (user_id, name))
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM categories WHERE user_id = %s AND name = %s",
+            (user_id, name),
+        )
+        cur.execute(
+            "DELETE FROM budgets WHERE user_id = %s AND category = %s",
+            (user_id, name),
+        )
     return {"deleted": name}
 
 
 # ── Transactions ──────────────────────────────────────────────────────────────
+
 
 class TransactionIn(StrictModel):
     date: IsoDate
@@ -434,8 +493,8 @@ class TransactionUpdate(StrictModel):
 
 # Column names interpolated into UPDATE ... SET are taken ONLY from these
 # constant allowlists, never from request keys; values are always bound params.
-_ALLOWED_TX_FIELDS = ('category', 'merchant', 'amount', 'date')
-_ALLOWED_FC_FIELDS = ('display_name', 'merchant_pattern', 'monthly_amount')
+_ALLOWED_TX_FIELDS = ("category", "merchant", "amount", "date")
+_ALLOWED_FC_FIELDS = ("display_name", "merchant_pattern", "monthly_amount")
 
 _DUPLICATE_TXN = "A transaction with this date, merchant, and amount already exists."
 
@@ -452,48 +511,49 @@ def _txn_out(r: dict) -> dict:
 
 @app.get("/transactions")
 def get_transactions(user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, date, merchant, amount, category FROM transactions WHERE user_id = %s ORDER BY date DESC, id DESC",
-                (user_id,),
-            )
-            rows = cur.fetchall()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, date, merchant, amount, category FROM transactions WHERE user_id = %s ORDER BY date DESC, id DESC",
+            (user_id,),
+        )
+        rows = cur.fetchall()
     return [_txn_out(r) for r in rows]
 
 
 @app.post("/transactions", status_code=status.HTTP_200_OK)
 def add_transaction(txn: TransactionIn, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """INSERT INTO transactions (user_id, date, merchant, amount, category) VALUES (%s, %s, %s, %s, %s)
-                   ON CONFLICT (user_id, date, merchant, amount) DO NOTHING
-                   RETURNING id, date, merchant, amount, category""",
-                (user_id, txn.date, txn.merchant, txn.amount, txn.category),
-            )
-            result = cur.fetchone()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO transactions (user_id, date, merchant, amount, category) VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (user_id, date, merchant, amount) DO NOTHING
+               RETURNING id, date, merchant, amount, category""",
+            (user_id, txn.date, txn.merchant, txn.amount, txn.category),
+        )
+        result = cur.fetchone()
     if not result:
         raise HTTPException(status_code=409, detail=_DUPLICATE_TXN)
     return _txn_out(result)
 
 
 @app.patch("/transactions/{txn_id}")
-def update_transaction(txn_id: DbId, body: TransactionUpdate, user_id: int = Depends(get_current_user)):
-    updates = {f: getattr(body, f) for f in _ALLOWED_TX_FIELDS if getattr(body, f) is not None}
+def update_transaction(
+    txn_id: DbId, body: TransactionUpdate, user_id: int = Depends(get_current_user)
+):
+    updates = {
+        f: getattr(body, f) for f in _ALLOWED_TX_FIELDS if getattr(body, f) is not None
+    }
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update.")
     set_clause = ", ".join(f"{k} = %s" for k in updates)
     values = list(updates.values()) + [txn_id, user_id]
     try:
-        with get_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"UPDATE transactions SET {set_clause} WHERE id = %s AND user_id = %s "
-                    "RETURNING id, date, merchant, amount, category",
-                    values,
-                )
-                row = cur.fetchone()
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE transactions SET {set_clause} WHERE id = %s AND user_id = %s "
+                "RETURNING id, date, merchant, amount, category",
+                values,
+            )
+            row = cur.fetchone()
     except psycopg2.errors.UniqueViolation:
         raise HTTPException(status_code=409, detail=_DUPLICATE_TXN)
     if not row:
@@ -503,18 +563,18 @@ def update_transaction(txn_id: DbId, body: TransactionUpdate, user_id: int = Dep
 
 @app.delete("/transactions/{txn_id}")
 def delete_transaction(txn_id: DbId, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM transactions WHERE id = %s AND user_id = %s RETURNING id",
-                (txn_id, user_id),
-            )
-            if not cur.fetchone():
-                raise HTTPException(status_code=404, detail="Transaction not found.")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM transactions WHERE id = %s AND user_id = %s RETURNING id",
+            (txn_id, user_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Transaction not found.")
     return {"deleted": txn_id}
 
 
 # ── Fixed Costs ───────────────────────────────────────────────────────────────
+
 
 class FixedCostIn(StrictModel):
     display_name: DisplayName
@@ -539,13 +599,12 @@ def _fc_out(r: dict) -> dict:
 
 @app.get("/fixed-costs")
 def get_fixed_costs(user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, display_name, merchant_pattern, monthly_amount FROM fixed_costs WHERE user_id = %s ORDER BY monthly_amount DESC, id",
-                (user_id,),
-            )
-            rows = cur.fetchall()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, display_name, merchant_pattern, monthly_amount FROM fixed_costs WHERE user_id = %s ORDER BY monthly_amount DESC, id",
+            (user_id,),
+        )
+        rows = cur.fetchall()
     items = [_fc_out(r) for r in rows]
     total = round(sum(r["monthly_amount"] for r in items), 2)
     return {"items": items, "total": total}
@@ -553,41 +612,54 @@ def get_fixed_costs(user_id: int = Depends(get_current_user)):
 
 @app.post("/fixed-costs", status_code=status.HTTP_201_CREATED)
 def create_fixed_cost(body: FixedCostIn, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*) AS n FROM fixed_costs WHERE user_id = %s", (user_id,))
-            if cur.fetchone()["n"] >= 200:
-                raise HTTPException(status_code=400, detail="Fixed cost limit reached (200).")
-            cur.execute(
-                """INSERT INTO fixed_costs (user_id, display_name, merchant_pattern, monthly_amount)
-                   VALUES (%s, %s, %s, %s) RETURNING id, display_name, merchant_pattern, monthly_amount""",
-                (user_id, body.display_name, body.merchant_pattern, body.monthly_amount),
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fixed_costs WHERE user_id = %s", (user_id,)
+        )
+        if cur.fetchone()["n"] >= 200:
+            raise HTTPException(
+                status_code=400, detail="Fixed cost limit reached (200)."
             )
-            row = cur.fetchone()
+        cur.execute(
+            """INSERT INTO fixed_costs (user_id, display_name, merchant_pattern, monthly_amount)
+               VALUES (%s, %s, %s, %s) RETURNING id, display_name, merchant_pattern, monthly_amount""",
+            (
+                user_id,
+                body.display_name,
+                body.merchant_pattern,
+                body.monthly_amount,
+            ),
+        )
+        row = cur.fetchone()
     return _fc_out(row)
 
 
 @app.patch("/fixed-costs/{fc_id}")
-def update_fixed_cost(fc_id: DbId, body: FixedCostUpdate, user_id: int = Depends(get_current_user)):
-    updates = {f: getattr(body, f) for f in _ALLOWED_FC_FIELDS if getattr(body, f) is not None}
+def update_fixed_cost(
+    fc_id: DbId, body: FixedCostUpdate, user_id: int = Depends(get_current_user)
+):
+    updates = {
+        f: getattr(body, f) for f in _ALLOWED_FC_FIELDS if getattr(body, f) is not None
+    }
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update.")
     set_clause = ", ".join(f"{k} = %s" for k in updates)
     values = list(updates.values()) + [fc_id, user_id]
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE fixed_costs SET {set_clause} WHERE id = %s AND user_id = %s RETURNING id",
-                values,
-            )
-            if not cur.fetchone():
-                raise HTTPException(status_code=404, detail="Fixed cost not found.")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE fixed_costs SET {set_clause} WHERE id = %s AND user_id = %s RETURNING id",
+            values,
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Fixed cost not found.")
     return {"ok": True}
 
 
 @app.delete("/fixed-costs/{fc_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_fixed_cost(fc_id: DbId, user_id: int = Depends(get_current_user)):
-    with get_conn() as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM fixed_costs WHERE id = %s AND user_id = %s", (fc_id, user_id))
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM fixed_costs WHERE id = %s AND user_id = %s",
+            (fc_id, user_id),
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

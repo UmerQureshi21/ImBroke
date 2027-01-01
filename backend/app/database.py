@@ -245,7 +245,9 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
     if _pool is None:
         with _pool_lock:
             if _pool is None:
-                _pool = psycopg2.pool.ThreadedConnectionPool(POOL_MIN, POOL_MAX, _dsn(), **_connect_kwargs())
+                _pool = psycopg2.pool.ThreadedConnectionPool(
+                    POOL_MIN, POOL_MAX, _dsn(), **_connect_kwargs()
+                )
     return _pool
 
 
@@ -319,7 +321,10 @@ def get_conn():
             yield conn
             conn.commit()
         except Exception as exc:
-            if isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError)) or conn.closed:
+            if (
+                isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError))
+                or conn.closed
+            ):
                 broken = True
             else:
                 try:
