@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
 import psycopg2.errors
@@ -176,13 +177,17 @@ DisplayName = _text(100)
 PersonName = _text(100)
 
 
-def _money_2dp(v: float) -> float:
-    return round(v, 2)
+CENT = Decimal("0.01")
+
+
+def _money_2dp(v: Decimal) -> Decimal:
+    # Decimal, not float: round(2.675, 2) on a float gives 2.67.
+    return v.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 Money = Annotated[
-    float,
-    Field(ge=0.01, le=10_000_000, allow_inf_nan=False),
+    Decimal,
+    Field(ge=CENT, le=Decimal(10_000_000), allow_inf_nan=False),
     AfterValidator(_money_2dp),
 ]
 
@@ -631,7 +636,7 @@ def get_fixed_costs(user_id: int = Depends(get_current_user)):
         )
         rows = cur.fetchall()
     items = [_fc_out(r) for r in rows]
-    total = round(sum(r["monthly_amount"] for r in items), 2)
+    total = float(sum((r["monthly_amount"] for r in rows), Decimal(0)))
     return {"items": items, "total": total}
 
 
