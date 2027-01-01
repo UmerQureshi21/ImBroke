@@ -57,6 +57,9 @@ REFRESH_COOKIE = "refresh_token"
 MAX_TRANSACTIONS_PER_USER = 20_000
 MAX_BUDGETS_PER_USER = 100
 
+# How long a just-rotated refresh token still works, for tabs refreshing at once.
+REFRESH_REUSE_GRACE = timedelta(seconds=30)
+
 login_ip_limiter = RateLimiter(config.LOGIN_LIMIT_PER_IP, 5 * 60)
 login_email_limiter = RateLimiter(config.LOGIN_LIMIT_PER_EMAIL, 15 * 60)
 register_ip_limiter = RateLimiter(config.REGISTER_LIMIT_PER_IP, 60 * 60)
@@ -266,14 +269,14 @@ class LoginIn(StrictModel):
     password: Annotated[str, Field(min_length=1, max_length=1024)]
 
 
-def _set_refresh_cookie(response: Response, token: str) -> None:
+def _set_refresh_cookie(response: Response, token: str, max_age: int) -> None:
     response.set_cookie(
         key=REFRESH_COOKIE,
         value=token,
         httponly=True,
         secure=config.COOKIE_SECURE,
         samesite=config.COOKIE_SAMESITE,
-        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        max_age=max(0, max_age),
         path="/",
     )
 
@@ -290,7 +293,6 @@ def _clear_refresh_cookie(response: Response) -> None:
 
 def _issue_tokens(user_id: int, name: str, response: Response) -> dict:
     """Create an access + refresh token pair, persist the refresh token hash, and set it as an HttpOnly cookie."""
-    access_token = create_access_token(user_id)
     refresh_token = create_refresh_token()
     expires_at = datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     with get_conn() as conn, conn.cursor() as cur:
@@ -298,8 +300,12 @@ def _issue_tokens(user_id: int, name: str, response: Response) -> dict:
             "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (%s, %s, %s)",
             (user_id, hash_refresh_token(refresh_token), expires_at),
         )
-    _set_refresh_cookie(response, refresh_token)
-    return {"access_token": access_token, "token_type": "bearer", "name": name}
+    _set_refresh_cookie(response, refresh_token, REFRESH_TOKEN_EXPIRE_DAYS * 86400)
+    return {
+        "access_token": create_access_token(user_id),
+        "token_type": "bearer",
+        "name": name,
+    }
 
 
 @app.post("/register", status_code=status.HTTP_201_CREATED)
@@ -346,25 +352,68 @@ def login(body: LoginIn, request: Request, response: Response):
 
 
 @app.post("/refresh")
-def refresh(request: Request):
+def refresh(request: Request, response: Response):
+    """Rotate the refresh token. A rotated token replayed within the grace window
+    (two tabs refreshing at once) gets an access token; replayed later, it signals
+    theft and every session of that user is revoked."""
     refresh_ip_limiter.check(client_ip(request))
     refresh_token = request.cookies.get(REFRESH_COOKIE)
     if not refresh_token or len(refresh_token) > 256:
         raise HTTPException(status_code=401, detail="No refresh token.")
     now = datetime.now(UTC)
+    new_token: str | None = None
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM refresh_tokens WHERE expires_at < %s", (now,))
+        # Time maths stays in SQL: the columns are TIMESTAMP (no zone), stored and
+        # compared in the session time zone, which is not necessarily UTC.
         cur.execute(
-            """SELECT u.id, u.name FROM refresh_tokens rt
-                   JOIN users u ON u.id = rt.user_id
-                   WHERE rt.token = %s AND rt.expires_at >= %s""",
-            (hash_refresh_token(refresh_token), now),
+            """SELECT rt.id, rt.rotated_at IS NOT NULL AS rotated, rt.rotated_at >= %s AS in_grace,
+                      EXTRACT(EPOCH FROM rt.expires_at - %s::timestamptz)::int AS seconds_left,
+                      u.id AS user_id, u.name
+                   FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
+                   WHERE rt.token = %s AND rt.expires_at >= %s
+                   FOR UPDATE OF rt""",
+            (now - REFRESH_REUSE_GRACE, now, hash_refresh_token(refresh_token), now),
         )
         row = cur.fetchone()
-    if not row:
+        if row is None:
+            outcome = "invalid"
+        elif not row["rotated"]:
+            outcome = "rotated"
+            new_token = create_refresh_token()
+            cur.execute(
+                "UPDATE refresh_tokens SET rotated_at = %s WHERE id = %s",
+                (now, row["id"]),
+            )
+            # The new token keeps the old expiry, so a session still ends 7 days after sign-in.
+            cur.execute(
+                """INSERT INTO refresh_tokens (user_id, token, expires_at)
+                   SELECT user_id, %s, expires_at FROM refresh_tokens WHERE id = %s""",
+                (hash_refresh_token(new_token), row["id"]),
+            )
+        elif row["in_grace"]:
+            outcome = "concurrent"
+        else:
+            outcome = "reused"
+            cur.execute(
+                "DELETE FROM refresh_tokens WHERE user_id = %s", (row["user_id"],)
+            )
+    # Raised after the block so the revocation above is committed, not rolled back.
+    if outcome == "reused":
+        logger.warning(
+            "Refresh token reuse detected; revoked all sessions (user id=%s)",
+            row["user_id"],
+        )
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=401, detail="Session revoked. Please sign in again."
+        )
+    if outcome == "invalid":
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+    if new_token is not None:
+        _set_refresh_cookie(response, new_token, row["seconds_left"])
     return {
-        "access_token": create_access_token(row["id"]),
+        "access_token": create_access_token(row["user_id"]),
         "token_type": "bearer",
         "name": row["name"],
     }
