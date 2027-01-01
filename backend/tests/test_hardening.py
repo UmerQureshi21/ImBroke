@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -250,8 +251,24 @@ def test_pool_recovers_from_killed_connections(client, alice, db):
     # Simulate a DB restart / network drop: terminate all app connections.
     with db.cursor() as cur:
         cur.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
+            "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
         )
+        pids = [row[0] for row in cur.fetchall()]
+        cur.execute(
+            "SELECT pg_terminate_backend(pid) FROM unnest(%s::int[]) AS pid", (pids,)
+        )
+        # pg_terminate_backend only signals; wait until the backends have actually
+        # exited, otherwise a request can race the kill and the test is flaky.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            cur.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE pid = ANY(%s)", (pids,)
+            )
+            if cur.fetchone()[0] == 0:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("terminated backends did not exit within 5s")
     statuses = [client.get("/categories", headers=alice).status_code for _ in range(15)]
     assert statuses == [200] * 15
 
