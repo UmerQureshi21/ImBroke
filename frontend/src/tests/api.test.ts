@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { apiFetch, clearTokens, setTokens, getAccessToken, setOnAuthFailure, tryRefresh, errorMessage, getJson } from '../api'
+import { apiFetch, clearTokens, setTokens, getAccessToken, setOnAuthFailure, tryRefresh, errorMessage, getJson, REFRESH_TIMEOUT_MS } from '../api'
 import { mockApi } from './helpers'
 
 beforeEach(() => {
@@ -61,6 +61,21 @@ describe('apiFetch', () => {
     const { calls } = mockApi({ 'POST /refresh': { body: { access_token: 't', name: null } } })
     await Promise.all([tryRefresh(), tryRefresh(), tryRefresh()])
     expect(calls.filter(c => c.path === '/refresh')).toHaveLength(1)
+  })
+
+  it('gives up on a hung refresh after the timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })))
+      const result = tryRefresh()
+      await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS)
+      expect(await result).toBeNull()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('treats a malformed refresh body as failure', async () => {

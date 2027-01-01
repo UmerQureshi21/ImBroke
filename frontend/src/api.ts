@@ -33,12 +33,17 @@ export interface RefreshResult {
   name: string | null
 }
 
+/** Give up on a hung refresh so app start-up falls through to the login page instead of "Loading..." forever. */
+export const REFRESH_TIMEOUT_MS = 10_000
+
 /** Exchange the HttpOnly refresh cookie for a new access token. Concurrent callers share one request. */
 export function tryRefresh(): Promise<RefreshResult | null> {
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS)
     try {
-      const res = await fetch(`${API}/refresh`, { method: 'POST', credentials: 'include' })
+      const res = await fetch(`${API}/refresh`, { method: 'POST', credentials: 'include', signal: controller.signal })
       if (!res.ok) return null
       const data = await res.json()
       if (typeof data?.access_token !== 'string') return null
@@ -47,6 +52,7 @@ export function tryRefresh(): Promise<RefreshResult | null> {
     } catch {
       return null
     } finally {
+      clearTimeout(timer)
       refreshPromise = null
     }
   })()
