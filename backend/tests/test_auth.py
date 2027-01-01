@@ -1,5 +1,6 @@
 """Authentication: registration, login, JWT handling, refresh cookie lifecycle."""
-from datetime import datetime, timedelta, timezone
+
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -11,6 +12,7 @@ SECRET = auth.SECRET_KEY
 
 
 # ── Unit: passwords & tokens ────────────────────────────────────────────────
+
 
 def test_password_hash_roundtrip():
     h = auth.hash_password("mysecret1")
@@ -37,8 +39,8 @@ def test_access_token_claims():
     payload = jwt.decode(auth.create_access_token(42), SECRET, algorithms=["HS256"])
     assert payload["sub"] == "42"
     assert payload["typ"] == "access"
-    exp = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-    minutes = (exp - datetime.now(timezone.utc)).total_seconds() / 60
+    exp = datetime.fromtimestamp(payload["exp"], tz=UTC)
+    minutes = (exp - datetime.now(UTC)).total_seconds() / 60
     assert 0 < minutes <= auth.ACCESS_TOKEN_EXPIRE_MINUTES + 1
 
 
@@ -53,8 +55,12 @@ def test_refresh_tokens_unique_and_hashed():
 
 # ── API: register / login ───────────────────────────────────────────────────
 
+
 def test_register_returns_token_and_sets_httponly_cookie(client):
-    r = client.post("/register", json={"email": "a@example.com", "password": "password123", "name": "A"})
+    r = client.post(
+        "/register",
+        json={"email": "a@example.com", "password": "password123", "name": "A"},
+    )
     assert r.status_code == 201
     assert r.json()["name"] == "A"
     cookie = r.headers["set-cookie"].lower()
@@ -69,24 +75,33 @@ def test_register_seeds_default_categories(client, alice):
 
 
 def test_register_duplicate_email_case_insensitive(client, alice):
-    r = client.post("/register", json={"email": "ALICE@Example.com", "password": "password123", "name": "X"})
+    r = client.post(
+        "/register",
+        json={"email": "ALICE@Example.com", "password": "password123", "name": "X"},
+    )
     assert r.status_code == 409
 
 
 def test_login_success_and_case_insensitive_email(client, alice):
-    r = client.post("/login", json={"email": "  Alice@EXAMPLE.com ", "password": "correct-horse-1"})
+    r = client.post(
+        "/login", json={"email": "  Alice@EXAMPLE.com ", "password": "correct-horse-1"}
+    )
     assert r.status_code == 200
     assert r.json()["name"] == "Alice"
 
 
 def test_login_wrong_password(client, alice):
-    r = client.post("/login", json={"email": "alice@example.com", "password": "nope-nope"})
+    r = client.post(
+        "/login", json={"email": "alice@example.com", "password": "nope-nope"}
+    )
     assert r.status_code == 401
     assert r.json()["detail"] == "Invalid email or password."
 
 
 def test_login_unknown_email_same_message(client):
-    r = client.post("/login", json={"email": "ghost@example.com", "password": "whatever1"})
+    r = client.post(
+        "/login", json={"email": "ghost@example.com", "password": "whatever1"}
+    )
     assert r.status_code == 401
     assert r.json()["detail"] == "Invalid email or password."
 
@@ -100,7 +115,10 @@ def test_password_not_stored_in_plaintext(client, alice, db):
 
 # ── JWT validation on protected routes ──────────────────────────────────────
 
-@pytest.mark.parametrize("path", ["/transactions", "/budgets", "/categories", "/fixed-costs", "/me"])
+
+@pytest.mark.parametrize(
+    "path", ["/transactions", "/budgets", "/categories", "/fixed-costs", "/me"]
+)
 def test_protected_routes_require_auth(client, path):
     assert client.get(path).status_code == 401
 
@@ -110,36 +128,79 @@ def _forge(payload, key=SECRET, alg="HS256"):
 
 
 def test_rejects_token_signed_with_other_key(client, alice):
-    h = _forge({"sub": "1", "typ": "access", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}, key="x" * 40)
+    h = _forge(
+        {
+            "sub": "1",
+            "typ": "access",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        },
+        key="x" * 40,
+    )
     assert client.get("/transactions", headers=h).status_code == 401
 
 
 def test_rejects_alg_none_token(client, alice):
-    h = _forge({"sub": "1", "typ": "access", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}, key=None, alg="none")
+    h = _forge(
+        {
+            "sub": "1",
+            "typ": "access",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        },
+        key=None,
+        alg="none",
+    )
     assert client.get("/transactions", headers=h).status_code == 401
 
 
 def test_rejects_expired_token(client, alice):
-    h = _forge({"sub": "1", "typ": "access", "exp": datetime.now(timezone.utc) - timedelta(seconds=1)})
+    h = _forge(
+        {
+            "sub": "1",
+            "typ": "access",
+            "exp": datetime.now(UTC) - timedelta(seconds=1),
+        }
+    )
     assert client.get("/transactions", headers=h).status_code == 401
 
 
 def test_rejects_token_without_exp(client, alice):
-    assert client.get("/transactions", headers=_forge({"sub": "1", "typ": "access"})).status_code == 401
+    assert (
+        client.get(
+            "/transactions", headers=_forge({"sub": "1", "typ": "access"})
+        ).status_code
+        == 401
+    )
 
 
 @pytest.mark.parametrize("sub", ["abc", "0", "-1", "1 OR 1=1", ""])
 def test_rejects_malformed_sub(client, alice, sub):
-    h = _forge({"sub": sub, "typ": "access", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)})
+    h = _forge(
+        {
+            "sub": sub,
+            "typ": "access",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        }
+    )
     assert client.get("/transactions", headers=h).status_code == 401
 
 
 def test_rejects_non_bearer_garbage(client):
-    assert client.get("/transactions", headers={"Authorization": "Bearer not.a.jwt"}).status_code == 401
-    assert client.get("/transactions", headers={"Authorization": "Basic Zm9vOmJhcg=="}).status_code == 401
+    assert (
+        client.get(
+            "/transactions", headers={"Authorization": "Bearer not.a.jwt"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            "/transactions", headers={"Authorization": "Basic Zm9vOmJhcg=="}
+        ).status_code
+        == 401
+    )
 
 
 # ── Refresh / logout ────────────────────────────────────────────────────────
+
 
 def test_refresh_with_cookie_issues_new_access_token(client, alice):
     r = client.post("/refresh")
@@ -169,7 +230,9 @@ def test_refresh_token_stored_hashed(client, alice, db):
 
 def test_expired_refresh_token_rejected(client, alice, db):
     with db.cursor() as cur:
-        cur.execute("UPDATE refresh_tokens SET expires_at = now() - interval '1 minute'")
+        cur.execute(
+            "UPDATE refresh_tokens SET expires_at = now() - interval '1 minute'"
+        )
     assert client.post("/refresh").status_code == 401
 
 
@@ -192,5 +255,7 @@ def test_me(client, alice):
 def test_token_for_deleted_user_rejected_on_me(client, db):
     h = register(client, email="gone@example.com")
     with db.cursor() as cur:
-        cur.execute("DELETE FROM refresh_tokens; DELETE FROM categories; DELETE FROM users")
+        cur.execute(
+            "DELETE FROM refresh_tokens; DELETE FROM categories; DELETE FROM users"
+        )
     assert client.get("/me", headers=h).status_code == 401
