@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 
 export default function ThemeToggle() {
   const [isLight, setIsLight] = useState(
-    () => localStorage.getItem('mm_theme') === 'light'
+    () => { try { return localStorage.getItem('mm_theme') === 'light' } catch { return false } }
   )
 
   useEffect(() => {
@@ -11,7 +11,7 @@ export default function ThemeToggle() {
     } else {
       document.documentElement.classList.remove('light')
     }
-    localStorage.setItem('mm_theme', isLight ? 'light' : 'dark')
+    try { localStorage.setItem('mm_theme', isLight ? 'light' : 'dark') } catch { /* storage unavailable */ }
   }, [isLight])
 
   return (

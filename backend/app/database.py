@@ -1,5 +1,6 @@
 import contextlib
 import os
+import select
 import threading
 
 import psycopg2
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     user_id INTEGER NOT NULL REFERENCES users(id),
     date TEXT NOT NULL,
     merchant TEXT NOT NULL,
-    amount REAL NOT NULL,
+    amount NUMERIC(12,2) NOT NULL,
     category TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT date_trunc('hour', CURRENT_TIMESTAMP),
     UNIQUE (user_id, date, merchant, amount)
@@ -32,7 +33,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE TABLE IF NOT EXISTS budgets (
     user_id INTEGER NOT NULL REFERENCES users(id),
     category TEXT NOT NULL,
-    monthly_limit REAL NOT NULL,
+    monthly_limit NUMERIC(12,2) NOT NULL,
     PRIMARY KEY (user_id, category)
 );
 
@@ -47,6 +48,15 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     user_id INTEGER NOT NULL REFERENCES users(id),
     token TEXT UNIQUE NOT NULL,
     expires_at TIMESTAMP NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS fixed_costs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    merchant_pattern TEXT NOT NULL,
+    monthly_amount NUMERIC(12,2) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 """
@@ -161,7 +171,54 @@ _MIGRATIONS = [
         END IF;
     END $$;
     """,
+    # 9: create fixed_costs table (idempotent via IF NOT EXISTS in schema, this is a no-op guard)
+    """
+    DO $$ BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM information_schema.tables WHERE table_name = 'fixed_costs'
+        ) THEN
+            CREATE TABLE fixed_costs (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                display_name TEXT NOT NULL,
+                merchant_pattern TEXT NOT NULL,
+                monthly_amount REAL NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        END IF;
+    END $$;
+    """,
+    # 10: (removed) previously seeded the owner's personal fixed costs into
+    #     user_id=1 on every startup. On a fresh prod DB that leaks personal
+    #     data to whoever registers first, and it resurrected deleted rows.
+    # 11: money columns REAL (float4, ~7 significant digits) -> NUMERIC(12,2)
+    """
+    DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'transactions' AND column_name = 'amount' AND data_type = 'real') THEN
+            ALTER TABLE transactions ALTER COLUMN amount TYPE NUMERIC(12,2) USING round(amount::numeric, 2);
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'budgets' AND column_name = 'monthly_limit' AND data_type = 'real') THEN
+            ALTER TABLE budgets ALTER COLUMN monthly_limit TYPE NUMERIC(12,2) USING round(monthly_limit::numeric, 2);
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'fixed_costs' AND column_name = 'monthly_amount' AND data_type = 'real') THEN
+            ALTER TABLE fixed_costs ALTER COLUMN monthly_amount TYPE NUMERIC(12,2) USING round(monthly_amount::numeric, 2);
+        END IF;
+    END $$;
+    """,
+    # 12: index for fixed_costs lookups by user
+    "CREATE INDEX IF NOT EXISTS idx_fixed_costs_user_id ON fixed_costs(user_id);",
+    # 13: case-insensitive email lookups (login/register normalise to lower)
+    "CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));",
 ]
+
+
+POOL_MIN = int(os.getenv("DB_POOL_MIN", "1"))
+POOL_MAX = int(os.getenv("DB_POOL_MAX", "10"))
+_pool_slots = threading.BoundedSemaphore(POOL_MAX)
+_MIGRATION_LOCK_ID = 7_220_431  # arbitrary, constant advisory-lock key
 
 
 def _dsn() -> str:
@@ -171,37 +228,106 @@ def _dsn() -> str:
     return url
 
 
+def _connect_kwargs() -> dict:
+    return {
+        "connect_timeout": 10,
+        # Cap runaway queries and stuck transactions server-side.
+        "options": "-c statement_timeout=15000 -c idle_in_transaction_session_timeout=30000",
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
+    }
+
+
 def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
     global _pool
     if _pool is None:
         with _pool_lock:
             if _pool is None:
-                _pool = psycopg2.pool.ThreadedConnectionPool(2, 10, _dsn())
+                _pool = psycopg2.pool.ThreadedConnectionPool(POOL_MIN, POOL_MAX, _dsn(), **_connect_kwargs())
     return _pool
 
 
 def init_db() -> None:
-    conn = psycopg2.connect(_dsn())
-    cur = conn.cursor()
-    cur.execute(_SCHEMA)
-    for migration in _MIGRATIONS:
-        cur.execute(migration)
-    conn.commit()
-    cur.close()
-    conn.close()
-    _get_pool()
-
-
-@contextlib.contextmanager
-def get_conn():
-    pool = _get_pool()
-    conn = pool.getconn()
-    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    """Create schema and run migrations. Serialised with an advisory lock so
+    multiple workers starting at once don't race on DDL."""
+    conn = psycopg2.connect(_dsn(), **_connect_kwargs())
     try:
-        yield conn
+        with conn.cursor() as cur:
+            cur.execute("SET statement_timeout = 0")
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_MIGRATION_LOCK_ID,))
+            cur.execute(_SCHEMA)
+            for migration in _MIGRATIONS:
+                cur.execute(migration)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
-        pool.putconn(conn)
+        conn.close()
+    _get_pool()
+
+
+def close_pool() -> None:
+    global _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.closeall()
+            _pool = None
+
+
+def _has_pending_data(conn) -> bool:
+    """An idle connection (no query in flight, no LISTEN) should have nothing
+    to read. If the socket is readable, the server has sent a termination
+    notice or closed it (DB restart, idle timeout, admin kill)."""
+    fd = conn.fileno()
+    if hasattr(select, "poll"):
+        p = select.poll()
+        p.register(fd, select.POLLIN | select.POLLERR | select.POLLHUP)
+        return bool(p.poll(0))
+    return bool(select.select([fd], [], [], 0)[0])
+
+
+def _checkout_healthy(pool: psycopg2.pool.ThreadedConnectionPool):
+    """Get a pooled connection, discarding any the server has already closed,
+    so a DB restart doesn't turn into a burst of 500s. The check is a
+    zero-timeout poll() syscall, not a query round-trip."""
+    for _ in range(POOL_MAX + 1):
+        conn = pool.getconn()
+        try:
+            if not conn.closed and not _has_pending_data(conn):
+                return conn
+        except (psycopg2.Error, OSError, ValueError):
+            pass
+        pool.putconn(conn, close=True)
+    return pool.getconn()
+
+
+@contextlib.contextmanager
+def get_conn():
+    pool = _get_pool()
+    # Block (briefly) for a free slot instead of raising PoolError under load.
+    if not _pool_slots.acquire(timeout=10):
+        raise RuntimeError("Database connection pool exhausted")
+    conn = None
+    broken = False
+    try:
+        conn = _checkout_healthy(pool)
+        conn.cursor_factory = psycopg2.extras.RealDictCursor
+        try:
+            yield conn
+            conn.commit()
+        except Exception as exc:
+            if isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError)) or conn.closed:
+                broken = True
+            else:
+                try:
+                    conn.rollback()
+                except psycopg2.Error:
+                    broken = True
+            raise
+    finally:
+        if conn is not None:
+            pool.putconn(conn, close=broken or bool(conn.closed))
+        _pool_slots.release()

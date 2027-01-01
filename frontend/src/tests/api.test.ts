@@ -1,0 +1,96 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { apiFetch, clearTokens, setTokens, getAccessToken, setOnAuthFailure, tryRefresh, errorMessage, getJson } from '../api'
+import { mockApi } from './helpers'
+
+beforeEach(() => {
+  clearTokens()
+  setOnAuthFailure(null)
+})
+
+describe('apiFetch', () => {
+  it('sends bearer token, JSON content-type and credentials', async () => {
+    const { fetchMock, calls } = mockApi({ 'POST /transactions': { body: {} } })
+    setTokens('abc')
+    await apiFetch('/transactions', { method: 'POST', body: '{}' })
+    expect(calls[0].headers.Authorization).toBe('Bearer abc')
+    expect(calls[0].headers['Content-Type']).toBe('application/json')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'include' })
+  })
+
+  it('does not send Authorization when logged out', async () => {
+    const { calls } = mockApi({ 'GET /categories': { body: [] } })
+    await apiFetch('/categories')
+    expect(calls[0].headers.Authorization).toBeUndefined()
+  })
+
+  it('refreshes on 401 and retries once with the new token', async () => {
+    let n = 0
+    const { calls } = mockApi({
+      'GET /transactions': () => (n++ === 0 ? { status: 401 } : { body: [] }),
+      'POST /refresh': { body: { access_token: 'fresh', name: 'A' } },
+    })
+    setTokens('stale')
+    const res = await apiFetch('/transactions')
+    expect(res.status).toBe(200)
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual(['GET /transactions', 'POST /refresh', 'GET /transactions'])
+    expect(calls[2].headers.Authorization).toBe('Bearer fresh')
+    expect(getAccessToken()).toBe('fresh')
+  })
+
+  it('clears token and signals auth failure when refresh fails', async () => {
+    mockApi({ 'GET /transactions': { status: 401 }, 'POST /refresh': { status: 401 } })
+    const onFail = vi.fn()
+    setOnAuthFailure(onFail)
+    setTokens('stale')
+    const res = await apiFetch('/transactions')
+    expect(res.status).toBe(401)
+    expect(onFail).toHaveBeenCalledOnce()
+    expect(getAccessToken()).toBeNull()
+  })
+
+  it.each(['/login', '/register', '/logout'])('does not refresh or replay credentials on 401 from %s', async path => {
+    const { calls } = mockApi({ [`POST ${path}`]: { status: 401, body: { detail: 'Invalid email or password.' } } })
+    const onFail = vi.fn()
+    setOnAuthFailure(onFail)
+    await apiFetch(path, { method: 'POST', body: '{}' })
+    expect(calls).toHaveLength(1)
+    expect(onFail).not.toHaveBeenCalled()
+  })
+
+  it('shares one in-flight refresh between concurrent callers', async () => {
+    const { calls } = mockApi({ 'POST /refresh': { body: { access_token: 't', name: null } } })
+    await Promise.all([tryRefresh(), tryRefresh(), tryRefresh()])
+    expect(calls.filter(c => c.path === '/refresh')).toHaveLength(1)
+  })
+
+  it('treats a malformed refresh body as failure', async () => {
+    mockApi({ 'POST /refresh': { body: { access_token: 123 } } })
+    expect(await tryRefresh()).toBeNull()
+    expect(getAccessToken()).toBeNull()
+  })
+})
+
+describe('errorMessage', () => {
+  it('uses detail from the API', async () => {
+    expect(await errorMessage(new Response(JSON.stringify({ detail: 'Nope' }), { status: 409 }))).toBe('Nope')
+  })
+  it('formats 422 field errors', async () => {
+    const body = { detail: 'Invalid request.', errors: [{ loc: ['body', 'amount'], msg: 'Input should be greater than or equal to 0.01' }] }
+    expect(await errorMessage(new Response(JSON.stringify(body), { status: 422 }))).toBe('amount: Input should be greater than or equal to 0.01')
+  })
+  it('falls back on non-JSON bodies', async () => {
+    expect(await errorMessage(new Response('<html>502</html>', { status: 502 }))).toMatch(/something went wrong/i)
+    expect(await errorMessage(new Response('', { status: 429 }))).toMatch(/too many/i)
+  })
+})
+
+describe('getJson', () => {
+  it('returns fallback on HTTP error, bad shape, or network failure', async () => {
+    mockApi({ 'GET /transactions': { status: 500, body: { detail: 'boom' } } })
+    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+    mockApi({ 'GET /transactions': { body: { detail: 'not a list' } } })
+    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+  })
+})

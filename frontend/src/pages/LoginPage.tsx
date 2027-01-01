@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { apiFetch } from '../api'
+import { apiFetch, errorMessage } from '../api'
 
 export default function LoginPage() {
   const { login, token, loading: authLoading } = useAuth()
@@ -9,7 +9,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && token) navigate('/', { replace: true })
-  }, [authLoading, token])
+  }, [authLoading, token, navigate])
 
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [name, setName] = useState('')
@@ -49,12 +49,12 @@ export default function LoginPage() {
         method: 'POST',
         body: JSON.stringify(payload),
       })
+      if (!res.ok) throw new Error(await errorMessage(res))
       const data = await res.json()
-      if (!res.ok) throw new Error(data.detail)
       login(data.access_token, data.name)
       navigate('/')
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.')
     } finally {
       setSubmitting(false)
     }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { CategorySummary } from '../types'
-import { apiFetch } from '../api'
+import { apiFetch, errorMessage } from '../api'
 
 interface Props {
   category: string
@@ -27,10 +27,17 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
   const [savingId, setSavingId] = useState<number | null>(null)
+  const [error, setError] = useState('')
 
   const handleDelete = async (id: number) => {
     setDeletingId(id)
-    await apiFetch(`/transactions/${id}`, { method: 'DELETE' })
+    setError('')
+    try {
+      const res = await apiFetch(`/transactions/${id}`, { method: 'DELETE' })
+      if (!res.ok) setError(await errorMessage(res))
+    } catch {
+      setError('Network error. Please try again.')
+    }
     setDeletingId(null)
     onUpdate()
   }
@@ -38,11 +45,20 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
   const handleEditSave = async (id: number) => {
     if (!editDraft) return
     setSavingId(id)
-    await apiFetch(`/transactions/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(editDraft),
-    })
+    setError('')
+    let ok = false
+    try {
+      const res = await apiFetch(`/transactions/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(editDraft),
+      })
+      ok = res.ok
+      if (!ok) setError(await errorMessage(res))
+    } catch {
+      setError('Network error. Please try again.')
+    }
     setSavingId(null)
+    if (!ok) return
     setEditingId(null)
     setEditDraft(null)
     onUpdate()
@@ -116,7 +132,8 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
       >
         <ul className="overflow-hidden">
           <div className="mt-4 pt-3 border-t border-gray-100">
-            {summary.transactions
+            {error && <p role="alert" className="text-xs text-red-600 font-light mb-2">{error}</p>}
+            {[...summary.transactions]
               .sort((a, b) => b.date.localeCompare(a.date))
               .map((t) =>
                 editingId === t.id && editDraft ? (
