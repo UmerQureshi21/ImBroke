@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { apiFetch, clearTokens, setTokens, getAccessToken, setOnAuthFailure, tryRefresh, errorMessage, getJson, REFRESH_TIMEOUT_MS } from '../api'
+import { apiFetch, clearTokens, setTokens, getAccessToken, setOnAuthFailure, tryRefresh, errorMessage, fetchJson, LoadError, REFRESH_TIMEOUT_MS } from '../api'
 import { mockApi } from './helpers'
 
 beforeEach(() => {
@@ -99,13 +99,24 @@ describe('errorMessage', () => {
   })
 })
 
-describe('getJson', () => {
-  it('returns fallback on HTTP error, bad shape, or network failure', async () => {
+describe('fetchJson', () => {
+  it('returns the body when the response is ok and well-shaped', async () => {
+    mockApi({ 'GET /transactions': { body: [{ id: 1 }] } })
+    expect(await fetchJson('/transactions', Array.isArray)).toEqual([{ id: 1 }])
+  })
+
+  it('throws LoadError on an HTTP error', async () => {
     mockApi({ 'GET /transactions': { status: 500, body: { detail: 'boom' } } })
-    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+    await expect(fetchJson('/transactions', Array.isArray)).rejects.toThrow(LoadError)
+  })
+
+  it('throws LoadError on an unexpected body shape', async () => {
     mockApi({ 'GET /transactions': { body: { detail: 'not a list' } } })
-    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+    await expect(fetchJson('/transactions', Array.isArray)).rejects.toThrow('unexpected response shape')
+  })
+
+  it('throws LoadError on a network failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
-    expect(await getJson('/transactions', [], Array.isArray)).toEqual([])
+    await expect(fetchJson('/transactions', Array.isArray)).rejects.toThrow(LoadError)
   })
 })
