@@ -33,6 +33,7 @@ const baseRoutes = {
   'GET /budgets': { body: {} },
   'GET /categories': { body: ['Dining Out', 'Other'] },
   'GET /fixed-costs': { body: { items: [], total: 0 } },
+  'GET /accounts': { body: [] },
 }
 
 describe('App', () => {
@@ -95,6 +96,25 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/already exists/)
     // stays in edit mode so the user can fix it
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+})
+
+describe('transaction cards', () => {
+  it('shows the card on a transaction and moves it to another card', async () => {
+    const { calls } = mockApi({
+      ...baseRoutes,
+      'GET /accounts': { body: [{ id: 1, name: 'AMEX Cobalt', kind: 'credit' }, { id: 2, name: 'TD Visa', kind: 'credit' }] },
+      'GET /transactions': { body: [{ id: 5, date: '2026-06-15', merchant: 'Coffee', amount: 3, category: 'Dining Out', account_id: 1 }] },
+      'PATCH /transactions/5': { body: {} },
+    })
+    renderApp()
+    await userEvent.click((await screen.findAllByText('Dining Out', { selector: 'span' }))[0])
+    expect(await screen.findByText('AMEX Cobalt', { selector: 'span' })).toBeInTheDocument()
+    await userEvent.click(screen.getByTitle('Edit transaction'))
+    const editRow = screen.getByLabelText('Card', { selector: 'select[aria-label]' }).closest('li') as HTMLElement
+    await userEvent.selectOptions(within(editRow).getByLabelText('Card'), 'TD Visa')
+    await userEvent.click(within(editRow).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.find(c => c.method === 'PATCH')?.body).toMatchObject({ account_id: 2 }))
   })
 })
 
