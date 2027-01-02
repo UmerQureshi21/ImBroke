@@ -206,6 +206,19 @@ _MIGRATIONS = [
     "ALTER TABLE users DROP COLUMN IF EXISTS upload_count;",
     # 15: refresh-token rotation marks the replaced token instead of deleting it
     "ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMP;",
+    # 16: cards (credit/debit accounts); a transaction optionally belongs to one
+    """
+    CREATE TABLE IF NOT EXISTS accounts (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('credit', 'debit')),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (user_id, name)
+    );
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS account_id INTEGER
+        REFERENCES accounts(id) ON DELETE SET NULL;
+    """,
 ]
 
 
