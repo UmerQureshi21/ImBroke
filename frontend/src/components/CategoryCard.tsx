@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { Account, CategorySummary, Transaction } from '../types'
+import type { Account, CategorySummary, Payback, Transaction } from '../types'
 import { apiFetch, errorMessage } from '../api'
 import { formatMoney } from '../money'
+import PaybackForm from './PaybackForm'
 
 interface Props {
   category: string
@@ -31,6 +32,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
   const [savingId, setSavingId] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [paybackFor, setPaybackFor] = useState<number | null>(null)
 
   const handleDelete = async (t: Transaction) => {
     if (!window.confirm(`Delete ${t.merchant} (${formatMoney(t.amount)}) on ${t.date}?`)) return
@@ -66,6 +68,19 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
     if (!ok) return
     setEditingId(null)
     setEditDraft(null)
+    onUpdate()
+  }
+
+  const removePayback = async (t: Transaction, p: Payback) => {
+    const from = p.from_name ? ` from ${p.from_name}` : ''
+    if (!window.confirm(`Remove the ${formatMoney(p.amount)} payback${from} on ${t.merchant}?`)) return
+    setError('')
+    try {
+      const res = await apiFetch(`/paybacks/${p.id}`, { method: 'DELETE' })
+      if (!res.ok) setError(await errorMessage(res))
+    } catch {
+      setError('Network error. Please try again.')
+    }
     onUpdate()
   }
 
@@ -217,35 +232,77 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                     </div>
                   </li>
                 ) : (
-                  <li
-                    key={t.id}
-                    className="grid grid-cols-[80px_1fr_auto_auto_auto] sm:grid-cols-[110px_1fr_auto_auto_auto] gap-2 items-center py-1"
-                  >
-                    <span className="text-gray-400 text-[0.65rem] sm:text-[0.72rem]">{t.date}</span>
-                    <span className="min-w-0 truncate">
-                      <span className="text-gray-700 text-sm font-light">{t.merchant}</span>
-                      {cardName(t.account_id) && (
-                        <span className="ml-2 text-[0.65rem] text-gray-400">{cardName(t.account_id)}</span>
-                      )}
-                    </span>
-                    <span className="text-gray-900 text-sm font-light text-right">{formatMoney(t.amount)}</span>
+                  <li key={t.id} className="py-1">
+                    <div className="grid grid-cols-[80px_1fr_auto_auto_auto_auto] sm:grid-cols-[110px_1fr_auto_auto_auto_auto] gap-1 sm:gap-2 items-center">
+                      <span className="text-gray-400 text-[0.65rem] sm:text-[0.72rem]">{t.date}</span>
+                      <span className="min-w-0 truncate">
+                        <span className="text-gray-700 text-sm font-light">{t.merchant}</span>
+                        {cardName(t.account_id) && (
+                          <span className="ml-2 text-[0.65rem] text-gray-400">{cardName(t.account_id)}</span>
+                        )}
+                      </span>
+                      <span className="text-right leading-tight">
+                        {t.paybacks.length > 0 && (
+                          <span className="block text-[0.65rem] text-gray-400 line-through">{formatMoney(t.amount)}</span>
+                        )}
+                        <span className="text-gray-900 text-sm font-light">{formatMoney(t.net_amount)}</span>
+                      </span>
 
-                    <button
-                      onClick={() => openEdit(t)}
-                      title="Edit transaction"
-                      className="text-gray-400 hover:text-green-600 transition-colors text-sm px-2.5 py-2 rounded hover:bg-green-50 cursor-pointer"
-                    >
-                      ✎
-                    </button>
+                      <button
+                        onClick={() => setPaybackFor(paybackFor === t.id ? null : t.id)}
+                        disabled={t.net_amount <= 0}
+                        title="Add payback"
+                        aria-expanded={paybackFor === t.id}
+                        className="text-gray-400 hover:text-green-600 transition-colors text-sm px-2.5 py-2 rounded hover:bg-green-50 disabled:opacity-30 disabled:cursor-default cursor-pointer"
+                      >
+                        ↩
+                      </button>
 
-                    <button
-                      onClick={() => handleDelete(t)}
-                      disabled={deletingId === t.id}
-                      title="Delete transaction"
-                      className="text-gray-400 hover:text-red-500 transition-colors text-sm px-2.5 py-2 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
-                    >
-                      ✕
-                    </button>
+                      <button
+                        onClick={() => openEdit(t)}
+                        title="Edit transaction"
+                        className="text-gray-400 hover:text-green-600 transition-colors text-sm px-2.5 py-2 rounded hover:bg-green-50 cursor-pointer"
+                      >
+                        ✎
+                      </button>
+
+                      <button
+                        onClick={() => handleDelete(t)}
+                        disabled={deletingId === t.id}
+                        title="Delete transaction"
+                        className="text-gray-400 hover:text-red-500 transition-colors text-sm px-2.5 py-2 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {t.paybacks.length > 0 && (
+                      <ul aria-label={`Paybacks for ${t.merchant}`} className="ml-[88px] sm:ml-[118px] mt-0.5 space-y-0.5">
+                        {t.net_amount <= 0 && (
+                          <li className="text-[0.7rem] text-green-600">Fully paid back</li>
+                        )}
+                        {t.paybacks.map(p => (
+                          <li key={p.id} className="flex items-center gap-2 text-[0.7rem] text-gray-500">
+                            <span>↩ {formatMoney(p.amount)}{p.from_name ? ` from ${p.from_name}` : ''} · {p.date}</span>
+                            <button
+                              onClick={() => removePayback(t, p)}
+                              title="Remove payback"
+                              className="text-gray-400 hover:text-red-500 px-2 py-1 rounded cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {paybackFor === t.id && (
+                      <PaybackForm
+                        transaction={t}
+                        onCancel={() => setPaybackFor(null)}
+                        onSaved={() => { setPaybackFor(null); onUpdate() }}
+                      />
+                    )}
                   </li>
                 )
               )}

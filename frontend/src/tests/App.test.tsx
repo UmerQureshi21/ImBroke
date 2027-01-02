@@ -133,6 +133,38 @@ describe('net totals', () => {
   })
 })
 
+describe('payback rows', () => {
+  const watch = {
+    id: 1, date: '2026-12-06', merchant: 'Watch', amount: 1174.07, net_amount: 574.07, category: 'Other', account_id: null,
+    paybacks: [{ id: 8, amount: 600, date: '2026-12-07', from_name: 'Sam' }],
+  }
+
+  it('shows the original amount crossed out, the net and each payback', async () => {
+    mockApi({ ...baseRoutes, 'GET /transactions': { body: [watch] } })
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: /Other/ }))
+    expect(screen.getByText('$1,174.07')).toHaveClass('line-through')
+    expect(screen.getByRole('list', { name: 'Paybacks for Watch' })).toHaveTextContent('↩ $600.00 from Sam · 2026-12-07')
+  })
+
+  it('marks a fully paid-back purchase and disables adding more', async () => {
+    mockApi({ ...baseRoutes, 'GET /transactions': { body: [{ ...watch, amount: 600, net_amount: 0 }] } })
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: /Other/ }))
+    expect(screen.getByText('Fully paid back')).toBeInTheDocument()
+    expect(screen.getByTitle('Add payback')).toBeDisabled()
+  })
+
+  it('removes a payback after confirming', async () => {
+    const { calls } = mockApi({ ...baseRoutes, 'GET /transactions': { body: [watch] }, 'DELETE /paybacks/8': { body: { deleted: 8 } } })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: /Other/ }))
+    await userEvent.click(screen.getByTitle('Remove payback'))
+    await waitFor(() => expect(calls.some(c => c.method === 'DELETE' && c.path === '/paybacks/8')).toBe(true))
+  })
+})
+
 describe('group by', () => {
   it('regroups the overview by card and hides category budgets', async () => {
     mockApi({
