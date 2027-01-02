@@ -130,12 +130,12 @@ describe('group by', () => {
       ] },
     })
     renderApp()
-    expect(await screen.findByText('$100 budget')).toBeInTheDocument()
+    expect(await screen.findByText('$100.00 budget')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Group by'), 'card')
     expect(screen.getByRole('heading', { name: 'By Card' })).toBeInTheDocument()
     expect(screen.getAllByText('AMEX Cobalt', { selector: 'span' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('No card', { selector: 'span' }).length).toBeGreaterThan(0)
-    expect(screen.queryByText('$100 budget')).toBeNull()
+    expect(screen.queryByText('$100.00 budget')).toBeNull()
   })
 })
 

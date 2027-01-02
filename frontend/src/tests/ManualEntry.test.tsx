@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ManualEntry from '../components/ManualEntry'
 import { clearTokens } from '../api'
@@ -9,6 +9,7 @@ beforeEach(() => clearTokens())
 
 async function fill(merchant: string, amount = '12.50') {
   const date = document.querySelector('input[type="date"]') as HTMLInputElement
+  await userEvent.clear(date)
   await userEvent.type(date, '2026-06-15')
   await userEvent.type(screen.getByPlaceholderText('Merchant name'), merchant)
   await userEvent.type(screen.getByPlaceholderText('0.00'), amount)
@@ -48,6 +49,22 @@ describe('ManualEntry', () => {
     render(<ManualEntry categories={['Other']} accounts={[]} onSave={vi.fn()} />)
     await fill('Coffee')
     expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument()
+  })
+})
+
+describe('ManualEntry defaults', () => {
+  it("starts on today's date", () => {
+    render(<ManualEntry categories={['Other']} accounts={[]} onSave={vi.fn()} />)
+    expect((document.querySelector('input[type="date"]') as HTMLInputElement).value).toBe(new Date().toLocaleDateString('en-CA'))
+  })
+
+  it('keeps the date after adding and clears the success message', async () => {
+    mockApi({ 'POST /transactions': { body: { id: 1 } } })
+    render(<ManualEntry categories={['Other']} accounts={[]} onSave={vi.fn()} />)
+    await fill('Coffee')
+    expect(await screen.findByText('Transaction added.')).toBeInTheDocument()
+    expect((document.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2026-06-15')
+    await waitFor(() => expect(screen.queryByText('Transaction added.')).toBeNull(), { timeout: 4000 })
   })
 })
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { Transaction } from '../types'
 import { apiFetch, errorMessage, fetchJson, LOAD_ERROR_MESSAGE } from '../api'
+import { formatMoney } from '../money'
 
 interface FixedCost {
   id: number
@@ -226,15 +227,15 @@ export default function FixedCostsSection({ transactions }: Props) {
                       <span className="inline-flex items-center gap-1.5 text-green-600 text-xs">
                         <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block shrink-0"></span>
                         {matches.length === 1
-                          ? `$${matches[0].amount.toFixed(2)}`
-                          : `${matches.length} charges · $${hitTotal.toFixed(2)}`}
+                          ? formatMoney(matches[0].amount)
+                          : `${matches.length} charges · ${formatMoney(hitTotal)}`}
                       </span>
                     ) : (
                       <span className="text-gray-300 text-xs">not yet</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-light text-gray-700">
-                    ${fc.monthly_amount.toFixed(2)}
+                    {formatMoney(fc.monthly_amount)}
                   </td>
                   <td className="px-2 py-3">
                     <div className="flex gap-2 justify-end">
@@ -259,7 +260,7 @@ export default function FixedCostsSection({ transactions }: Props) {
               <td className="px-4 py-3 text-sm font-medium text-gray-700" colSpan={2}>Total fixed costs</td>
               <td></td>
               <td className="px-4 py-3 text-right text-sm font-medium text-gray-900">
-                ${total.toFixed(2)}
+                {formatMoney(total)}
               </td>
               <td></td>
             </tr>

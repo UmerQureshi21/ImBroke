@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Account, CategorySummary, Transaction } from '../types'
 import { apiFetch, errorMessage } from '../api'
+import { formatMoney } from '../money'
 
 interface Props {
   category: string
@@ -32,7 +33,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
   const [error, setError] = useState('')
 
   const handleDelete = async (t: Transaction) => {
-    if (!window.confirm(`Delete ${t.merchant} ($${t.amount.toFixed(2)}) on ${t.date}?`)) return
+    if (!window.confirm(`Delete ${t.merchant} (${formatMoney(t.amount)}) on ${t.date}?`)) return
     const id = t.id
     setDeletingId(id)
     setError('')
@@ -99,7 +100,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
       >
         <span className="font-light text-[0.95rem] text-gray-900">{category}</span>
         <div className="flex items-center gap-2.5">
-          <span className="font-normal text-[1.1rem] text-green-600">${summary.total.toFixed(2)}</span>
+          <span className="font-normal text-[1.1rem] text-green-600">{formatMoney(summary.total)}</span>
           <span
             className={`text-gray-400 text-lg leading-none inline-block transition-transform duration-300 ${
               expanded ? 'rotate-90 text-green-600' : ''
@@ -117,13 +118,13 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
       {budget !== undefined && (
         <div className="mt-3">
           <div className="flex justify-between text-xs text-gray-500 mb-1.5">
-            <span>${effective.toFixed(2)} spent</span>
-            <span>${budget} budget</span>
+            <span>{formatMoney(effective)} spent</span>
+            <span>{formatMoney(budget)} budget</span>
           </div>
           {spillover > 0 && (
             <div className="flex justify-between text-xs text-amber-600 mb-1.5">
               <span>↪ Carried from last month</span>
-              <span>+${spillover.toFixed(2)}</span>
+              <span>+{formatMoney(spillover)}</span>
             </div>
           )}
           <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
@@ -227,7 +228,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                         <span className="ml-2 text-[0.65rem] text-gray-400">{cardName(t.account_id)}</span>
                       )}
                     </span>
-                    <span className="text-gray-900 text-sm font-light text-right">${t.amount.toFixed(2)}</span>
+                    <span className="text-gray-900 text-sm font-light text-right">{formatMoney(t.amount)}</span>
 
                     <button
                       onClick={() => openEdit(t)}
