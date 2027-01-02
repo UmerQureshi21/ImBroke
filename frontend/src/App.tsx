@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import type { Transaction, CategorySummary, Account } from './types'
+import type { Transaction, Account } from './types'
+import { groupTransactions, GROUP_BY_LABELS, type GroupBy } from './grouping'
 import { fetchJson, LOAD_ERROR_MESSAGE } from './api'
 import { useAuth } from './context/AuthContext'
 import SummaryCards from './components/SummaryCards'
@@ -21,6 +22,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
+  const [groupBy, setGroupBy] = useState<GroupBy>('category')
   const [selectedMonth, setSelectedMonth] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'daily' | 'fixed'>('overview')
   const { overrides, setColor } = useCategoryColors()
@@ -82,13 +84,8 @@ export default function App() {
     return acc
   }, {})
 
-  const byCategory = filtered.reduce<Record<string, CategorySummary>>((acc, t) => {
-    if (!acc[t.category]) acc[t.category] = { total: 0, count: 0, transactions: [] }
-    acc[t.category].total += t.amount
-    acc[t.category].count += 1
-    acc[t.category].transactions.push(t)
-    return acc
-  }, {})
+  const groups = groupTransactions(filtered, groupBy, accounts)
+  const byCategoryView = groupBy === 'category'
 
   const totalSpend = filtered.reduce((sum, t) => sum + t.amount, 0)
 
@@ -181,17 +178,31 @@ export default function App() {
           {activeTab === 'overview' && (
             <>
               <section className="mt-8">
-                <h2 className="text-[1.1rem] font-normal text-gray-700 mb-4">By Category</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <h2 className="text-[1.1rem] font-normal text-gray-700">By {GROUP_BY_LABELS[groupBy]}</h2>
+                  <label className="flex items-center gap-2 text-xs text-gray-500">
+                    Group by
+                    <select
+                      value={groupBy}
+                      onChange={e => { setGroupBy(e.target.value as GroupBy); setExpandedCategory(null) }}
+                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 bg-surface focus:outline-none focus:border-green-400 cursor-pointer"
+                    >
+                      {(Object.keys(GROUP_BY_LABELS) as GroupBy[]).map(g => (
+                        <option key={g} value={g}>{GROUP_BY_LABELS[g]}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 sm:gap-4 h-[500px] overflow-y-scroll">
-                  {Object.entries(byCategory)
+                  {Object.entries(groups)
                     .sort((a, b) => b[1].total - a[1].total)
                     .map(([category, summary]) => (
                       <CategoryCard
                         key={category}
                         category={category}
                         summary={summary}
-                        budget={budgets[category]}
-                        spillover={spillovers[category] ?? 0}
+                        budget={byCategoryView ? budgets[category] : undefined}
+                        spillover={byCategoryView ? spillovers[category] ?? 0 : 0}
                         expanded={expandedCategory === category}
                         categories={categories}
                         accounts={accounts}
@@ -202,7 +213,7 @@ export default function App() {
                 </div>
               </section>
 
-              <SpendingPieChart byCategory={byCategory} totalSpend={totalSpend} categoryColors={categoryColorMap} />
+              <SpendingPieChart byCategory={groups} totalSpend={totalSpend} categoryColors={byCategoryView ? categoryColorMap : {}} />
             </>
           )}
 
