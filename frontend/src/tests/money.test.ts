@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatMoney } from '../money'
+import { formatMoney, splitShareCents } from '../money'
 
 describe('formatMoney', () => {
   it('adds thousands separators and two decimals', () => {
@@ -12,5 +12,15 @@ describe('formatMoney', () => {
 
   it('puts the sign before the dollar sign', () => {
     expect(formatMoney(-0.1)).toBe('-$0.10')
+  })
+})
+
+describe('splitShareCents', () => {
+  it('splits evenly', () => {
+    expect(splitShareCents(100, 4)).toBe(2500)
+  })
+
+  it('rounds each share to the cent', () => {
+    expect(splitShareCents(100, 3)).toBe(3333)
   })
 })
