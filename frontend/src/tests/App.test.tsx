@@ -118,6 +118,27 @@ describe('transaction cards', () => {
   })
 })
 
+describe('group by', () => {
+  it('regroups the overview by card and hides category budgets', async () => {
+    mockApi({
+      ...baseRoutes,
+      'GET /budgets': { body: { 'Dining Out': 100 } },
+      'GET /accounts': { body: [{ id: 1, name: 'AMEX Cobalt', kind: 'credit' }] },
+      'GET /transactions': { body: [
+        { id: 1, date: '2026-06-15', merchant: 'Coffee', amount: 3, category: 'Dining Out', account_id: 1 },
+        { id: 2, date: '2026-06-16', merchant: 'Lunch', amount: 9, category: 'Other', account_id: null },
+      ] },
+    })
+    renderApp()
+    expect(await screen.findByText('$100 budget')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Group by'), 'card')
+    expect(screen.getByRole('heading', { name: 'By Card' })).toBeInTheDocument()
+    expect(screen.getAllByText('AMEX Cobalt', { selector: 'span' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('No card', { selector: 'span' }).length).toBeGreaterThan(0)
+    expect(screen.queryByText('$100 budget')).toBeNull()
+  })
+})
+
 describe('CategorySettings', () => {
   it('URL-encodes category names in DELETE paths', async () => {
     const evil = '../../transactions/1?x=#'
