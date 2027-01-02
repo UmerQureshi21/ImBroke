@@ -29,7 +29,9 @@ from fastapi.testclient import TestClient
 
 from app import main
 
-TABLES = "refresh_tokens, fixed_costs, budgets, categories, transactions, users"
+TABLES = (
+    "refresh_tokens, fixed_costs, budgets, categories, transactions, accounts, users"
+)
 
 
 def _reset_schema() -> None:

@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg2.errors
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response, status
@@ -56,6 +56,7 @@ REFRESH_COOKIE = "refresh_token"
 # the database without bound and make GET /transactions load millions of rows.
 MAX_TRANSACTIONS_PER_USER = 20_000
 MAX_BUDGETS_PER_USER = 100
+MAX_ACCOUNTS_PER_USER = 50
 
 # How long a just-rotated refresh token still works, for tabs refreshing at once.
 REFRESH_REUSE_GRACE = timedelta(seconds=30)
@@ -244,6 +245,7 @@ NewPassword = Annotated[
 
 
 DbId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+AccountId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 
 class StrictModel(BaseModel):
@@ -553,6 +555,7 @@ class TransactionIn(StrictModel):
     merchant: Merchant
     amount: Money
     category: CategoryName
+    account_id: AccountId | None = None
 
 
 class TransactionUpdate(StrictModel):
@@ -560,11 +563,13 @@ class TransactionUpdate(StrictModel):
     merchant: Merchant | None = None
     amount: Money | None = None
     date: IsoDate | None = None
+    account_id: AccountId | None = None
 
 
 # Column names interpolated into UPDATE ... SET are taken ONLY from these
 # constant allowlists, never from request keys; values are always bound params.
-_ALLOWED_TX_FIELDS = ("category", "merchant", "amount", "date")
+_ALLOWED_TX_FIELDS = ("category", "merchant", "amount", "date", "account_id")
+_ALLOWED_ACCOUNT_FIELDS = ("name", "kind")
 _ALLOWED_FC_FIELDS = ("display_name", "merchant_pattern", "monthly_amount")
 
 _DUPLICATE_TXN = "A transaction with this date, merchant, and amount already exists."
@@ -577,14 +582,23 @@ def _txn_out(r: dict) -> dict:
         "merchant": r["merchant"],
         "amount": float(r["amount"]),
         "category": r["category"],
+        "account_id": r["account_id"],
     }
+
+
+def _require_own_account(cur, account_id: int, user_id: int) -> None:
+    cur.execute(
+        "SELECT 1 FROM accounts WHERE id = %s AND user_id = %s", (account_id, user_id)
+    )
+    if not cur.fetchone():
+        raise HTTPException(status_code=400, detail="Card not found.")
 
 
 @app.get("/transactions")
 def get_transactions(user_id: int = Depends(get_current_user)):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT id, date, merchant, amount, category FROM transactions WHERE user_id = %s ORDER BY date DESC, id DESC",
+            "SELECT id, date, merchant, amount, category, account_id FROM transactions WHERE user_id = %s ORDER BY date DESC, id DESC",
             (user_id,),
         )
         rows = cur.fetchall()
@@ -602,11 +616,14 @@ def add_transaction(txn: TransactionIn, user_id: int = Depends(get_current_user)
                 status_code=400,
                 detail=f"Transaction limit reached ({MAX_TRANSACTIONS_PER_USER}).",
             )
+        if txn.account_id is not None:
+            _require_own_account(cur, txn.account_id, user_id)
         cur.execute(
-            """INSERT INTO transactions (user_id, date, merchant, amount, category) VALUES (%s, %s, %s, %s, %s)
+            """INSERT INTO transactions (user_id, date, merchant, amount, category, account_id)
+               VALUES (%s, %s, %s, %s, %s, %s)
                ON CONFLICT (user_id, date, merchant, amount) DO NOTHING
-               RETURNING id, date, merchant, amount, category""",
-            (user_id, txn.date, txn.merchant, txn.amount, txn.category),
+               RETURNING id, date, merchant, amount, category, account_id""",
+            (user_id, txn.date, txn.merchant, txn.amount, txn.category, txn.account_id),
         )
         result = cur.fetchone()
     if not result:
@@ -627,9 +644,11 @@ def update_transaction(
     values = list(updates.values()) + [txn_id, user_id]
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            if body.account_id is not None:
+                _require_own_account(cur, body.account_id, user_id)
             cur.execute(
                 f"UPDATE transactions SET {set_clause} WHERE id = %s AND user_id = %s "
-                "RETURNING id, date, merchant, amount, category",
+                "RETURNING id, date, merchant, amount, category, account_id",
                 values,
             )
             row = cur.fetchone()
@@ -650,6 +669,98 @@ def delete_transaction(txn_id: DbId, user_id: int = Depends(get_current_user)):
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Transaction not found.")
     return {"deleted": txn_id}
+
+
+# ── Cards ─────────────────────────────────────────────────────────────────────
+
+AccountName = _text(50)
+AccountKind = Literal["credit", "debit"]
+_DUPLICATE_ACCOUNT = "A card with this name already exists."
+
+
+class AccountIn(StrictModel):
+    name: AccountName
+    kind: AccountKind
+
+
+class AccountUpdate(StrictModel):
+    name: AccountName | None = None
+    kind: AccountKind | None = None
+
+
+def _account_out(r: dict) -> dict:
+    return {"id": r["id"], "name": r["name"], "kind": r["kind"]}
+
+
+@app.get("/accounts")
+def get_accounts(user_id: int = Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, name, kind FROM accounts WHERE user_id = %s ORDER BY name",
+            (user_id,),
+        )
+        rows = cur.fetchall()
+    return [_account_out(r) for r in rows]
+
+
+@app.post("/accounts", status_code=status.HTTP_201_CREATED)
+def create_account(body: AccountIn, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM accounts WHERE user_id = %s", (user_id,))
+        if cur.fetchone()["n"] >= MAX_ACCOUNTS_PER_USER:
+            raise HTTPException(
+                status_code=400, detail=f"Card limit reached ({MAX_ACCOUNTS_PER_USER})."
+            )
+        cur.execute(
+            """INSERT INTO accounts (user_id, name, kind) VALUES (%s, %s, %s)
+               ON CONFLICT (user_id, name) DO NOTHING
+               RETURNING id, name, kind""",
+            (user_id, body.name, body.kind),
+        )
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=409, detail=_DUPLICATE_ACCOUNT)
+    return _account_out(row)
+
+
+@app.patch("/accounts/{account_id}")
+def update_account(
+    account_id: DbId, body: AccountUpdate, user_id: int = Depends(get_current_user)
+):
+    updates = {
+        f: getattr(body, f)
+        for f in _ALLOWED_ACCOUNT_FIELDS
+        if getattr(body, f) is not None
+    }
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update.")
+    set_clause = ", ".join(f"{k} = %s" for k in updates)
+    values = list(updates.values()) + [account_id, user_id]
+    try:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE accounts SET {set_clause} WHERE id = %s AND user_id = %s "
+                "RETURNING id, name, kind",
+                values,
+            )
+            row = cur.fetchone()
+    except psycopg2.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail=_DUPLICATE_ACCOUNT)
+    if not row:
+        raise HTTPException(status_code=404, detail="Card not found.")
+    return _account_out(row)
+
+
+@app.delete("/accounts/{account_id}")
+def delete_account(account_id: DbId, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM accounts WHERE id = %s AND user_id = %s RETURNING id",
+            (account_id, user_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Card not found.")
+    return {"deleted": account_id}
 
 
 # ── Fixed Costs ───────────────────────────────────────────────────────────────
