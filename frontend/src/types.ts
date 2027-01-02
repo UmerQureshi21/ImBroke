@@ -3,8 +3,18 @@ export interface Transaction {
   date: string
   merchant: string
   amount: number
+  /** amount minus paybacks: what the purchase really cost you */
+  net_amount: number
   category: string
   account_id: number | null
+  paybacks: Payback[]
+}
+
+export interface Payback {
+  id: number
+  amount: number
+  date: string
+  from_name: string | null
 }
 
 export type AccountKind = 'credit' | 'debit'

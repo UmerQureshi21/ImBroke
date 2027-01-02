@@ -8,8 +8,8 @@ import { clearTokens } from '../api'
 import { mockApi, XSS, SCRIPT } from './helpers'
 
 const txns = [
-  { id: 1, date: '2026-06-15', merchant: XSS, amount: 12.5, category: 'Dining Out' },
-  { id: 2, date: '2026-06-16', merchant: SCRIPT, amount: 4.75, category: SCRIPT.slice(0, 50) },
+  { id: 1, date: '2026-06-15', merchant: XSS, amount: 12.5, net_amount: 12.5, paybacks: [], category: 'Dining Out' },
+  { id: 2, date: '2026-06-16', merchant: SCRIPT, amount: 4.75, net_amount: 4.75, paybacks: [], category: SCRIPT.slice(0, 50) },
 ]
 
 function renderApp() {
@@ -86,7 +86,7 @@ describe('App', () => {
   it('shows a server error when editing a transaction into a duplicate', async () => {
     mockApi({
       ...baseRoutes,
-      'GET /transactions': { body: [{ id: 1, date: '2026-06-15', merchant: 'Coffee', amount: 3, category: 'Dining Out' }] },
+      'GET /transactions': { body: [{ id: 1, date: '2026-06-15', merchant: 'Coffee', amount: 3, net_amount: 3, paybacks: [], category: 'Dining Out' }] },
       'PATCH /transactions/1': { status: 409, body: { detail: 'A transaction with this date, merchant, and amount already exists.' } },
     })
     renderApp()
@@ -104,7 +104,7 @@ describe('transaction cards', () => {
     const { calls } = mockApi({
       ...baseRoutes,
       'GET /accounts': { body: [{ id: 1, name: 'AMEX Cobalt', kind: 'credit' }, { id: 2, name: 'TD Visa', kind: 'credit' }] },
-      'GET /transactions': { body: [{ id: 5, date: '2026-06-15', merchant: 'Coffee', amount: 3, category: 'Dining Out', account_id: 1 }] },
+      'GET /transactions': { body: [{ id: 5, date: '2026-06-15', merchant: 'Coffee', amount: 3, net_amount: 3, paybacks: [], category: 'Dining Out', account_id: 1 }] },
       'PATCH /transactions/5': { body: {} },
     })
     renderApp()
@@ -118,6 +118,21 @@ describe('transaction cards', () => {
   })
 })
 
+describe('net totals', () => {
+  it('counts a purchase at its cost after paybacks', async () => {
+    mockApi({
+      ...baseRoutes,
+      'GET /transactions': { body: [
+        { id: 1, date: '2026-12-06', merchant: 'Watch', amount: 1174.07, net_amount: 574.07, category: 'Other', account_id: null,
+          paybacks: [{ id: 1, amount: 600, date: '2026-12-07', from_name: null }] },
+      ] },
+    })
+    renderApp()
+    expect(await screen.findByText('$574.07', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Other/ })).toHaveTextContent('$574.07')
+  })
+})
+
 describe('group by', () => {
   it('regroups the overview by card and hides category budgets', async () => {
     mockApi({
@@ -125,8 +140,8 @@ describe('group by', () => {
       'GET /budgets': { body: { 'Dining Out': 100 } },
       'GET /accounts': { body: [{ id: 1, name: 'AMEX Cobalt', kind: 'credit' }] },
       'GET /transactions': { body: [
-        { id: 1, date: '2026-06-15', merchant: 'Coffee', amount: 3, category: 'Dining Out', account_id: 1 },
-        { id: 2, date: '2026-06-16', merchant: 'Lunch', amount: 9, category: 'Other', account_id: null },
+        { id: 1, date: '2026-06-15', merchant: 'Coffee', amount: 3, net_amount: 3, paybacks: [], category: 'Dining Out', account_id: 1 },
+        { id: 2, date: '2026-06-16', merchant: 'Lunch', amount: 9, net_amount: 9, paybacks: [], category: 'Other', account_id: null },
       ] },
     })
     renderApp()
@@ -177,7 +192,7 @@ describe('CategorySettings', () => {
 describe('transaction rows', () => {
   const routes = {
     ...baseRoutes,
-    'GET /transactions': { body: [{ id: 9, date: '2026-06-15', merchant: 'Coffee', amount: 22.6, category: 'Dining Out', account_id: null }] },
+    'GET /transactions': { body: [{ id: 9, date: '2026-06-15', merchant: 'Coffee', amount: 22.6, net_amount: 22.6, paybacks: [], category: 'Dining Out', account_id: null }] },
     'DELETE /transactions/9': { body: { deleted: 9 } },
   }
 

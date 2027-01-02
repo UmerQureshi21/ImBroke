@@ -44,7 +44,7 @@ export function groupTransactions(
   for (const t of transactions) {
     const key = groupKey(t, by, accounts)
     if (!groups[key]) groups[key] = { total: 0, count: 0, transactions: [] }
-    groups[key].total += t.amount
+    groups[key].total += t.net_amount
     groups[key].count += 1
     groups[key].transactions.push(t)
   }
