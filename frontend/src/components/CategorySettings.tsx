@@ -58,7 +58,11 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
     onRefresh()
   }
 
+  const budgetChanged = (category: string) =>
+    (localBudgets[category] ?? '') !== (budgets[category] !== undefined ? String(budgets[category]) : '')
+
   const deleteCategory = async (name: string) => {
+    if (!window.confirm(`Delete "${name}"? Its budget is removed; its transactions keep the category name.`)) return
     await send(`/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
     onRefresh()
   }
@@ -95,7 +99,7 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
             {error && <p role="alert" className="mt-3 text-xs text-red-600 font-light">{error}</p>}
             <div className="mt-4 space-y-1">
               {categories.map(cat => (
-                <div key={cat} className="grid grid-cols-[auto_1fr_auto_auto] sm:grid-cols-[auto_1fr_140px_auto] gap-2 sm:gap-3 items-center py-1">
+                <div key={cat} className="grid grid-cols-[auto_1fr_96px_auto_auto] sm:grid-cols-[auto_1fr_140px_auto_auto] gap-2 sm:gap-3 items-center py-1">
 
                   {/* Colour picker */}
                   <label className="relative w-5 h-5 flex-shrink-0 cursor-pointer" title="Pick colour">
@@ -119,18 +123,31 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
                       type="number"
                       min="0"
                       step="1"
-                      placeholder="No budget"
+                      placeholder="None"
                       value={localBudgets[cat] ?? ''}
+                      aria-label={`${cat} monthly budget`}
                       onChange={e => setLocalBudgets(p => ({ ...p, [cat]: e.target.value }))}
-                      onBlur={() => saveBudget(cat)}
-                      onKeyDown={e => e.key === 'Enter' && saveBudget(cat)}
+                      onKeyDown={e => e.key === 'Enter' && budgetChanged(cat) && saveBudget(cat)}
                       className={`${inputClass} w-full pl-6 ${saved === cat ? 'border-[var(--brand-400)] bg-[var(--brand-50)]' : ''}`}
                     />
                   </div>
 
+                  {saved === cat ? (
+                    <span className="text-xs text-[var(--brand-600)] px-2 whitespace-nowrap">Saved ✓</span>
+                  ) : budgetChanged(cat) ? (
+                    <button
+                      onClick={() => saveBudget(cat)}
+                      className="text-sm font-light px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap bg-[var(--brand-600)] text-white hover:bg-[var(--brand-700)] cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  ) : (
+                    <span aria-hidden="true" className="invisible text-sm font-light px-3 py-1.5">Save</span>
+                  )}
+
                   <button
                     onClick={() => deleteCategory(cat)}
-                    className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none cursor-pointer px-1"
+                    className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none cursor-pointer px-2 py-2"
                     title="Remove category"
                   >
                     ×
@@ -156,7 +173,7 @@ export default function CategorySettings({ categories, budgets, categoryColors, 
               </button>
             </div>
             <p className="mt-2 text-xs text-gray-400">
-              Click a colour circle to change it. Budget saves on blur or Enter. Clearing a budget removes it.
+              Click a colour circle to change it. Change a budget, then press Save (or Enter). Saving an empty budget removes it.
             </p>
           </div>
         </div>

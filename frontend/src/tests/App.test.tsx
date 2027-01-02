@@ -151,6 +151,7 @@ describe('CategorySettings', () => {
     renderApp()
     await userEvent.click(await screen.findByText('Categories & Budgets'))
     await screen.findAllByText(evil)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await userEvent.click(screen.getByTitle('Remove category'))
     await waitFor(() => expect(fetchMock.mock.calls.some(c => (c[1] as RequestInit)?.method === 'DELETE')).toBe(true))
     const url = String(fetchMock.mock.calls.find(c => (c[1] as RequestInit)?.method === 'DELETE')![0])
@@ -170,6 +171,31 @@ describe('CategorySettings', () => {
     const settings = screen.getByPlaceholderText('New category name').closest('section') as HTMLElement
     await userEvent.click(within(settings).getByRole('button', { name: 'Add' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('name: String should have at most 50 characters')
+  })
+})
+
+describe('CategorySettings budgets and deletes', () => {
+  it('saves a budget only when Save is pressed, then confirms it', async () => {
+    const { calls } = mockApi({ ...baseRoutes, 'GET /transactions': { body: [] }, 'POST /budgets': { body: {} } })
+    renderApp()
+    await userEvent.click(await screen.findByText('Categories & Budgets'))
+    const input = await screen.findByLabelText('Other monthly budget')
+    await userEvent.type(input, '200')
+    await userEvent.tab()
+    expect(calls.some(c => c.path === '/budgets' && c.method === 'POST')).toBe(false)
+    const row = input.closest('div.grid') as HTMLElement
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.find(c => c.path === '/budgets' && c.method === 'POST')?.body).toEqual({ category: 'Other', monthly_limit: 200 }))
+    expect(await within(row).findByText('Saved ✓')).toBeInTheDocument()
+  })
+
+  it('does not delete a category when the confirm is cancelled', async () => {
+    const { calls } = mockApi({ ...baseRoutes, 'GET /transactions': { body: [] }, 'DELETE *': { body: {} } })
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderApp()
+    await userEvent.click(await screen.findByText('Categories & Budgets'))
+    await userEvent.click((await screen.findAllByTitle('Remove category'))[0])
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false)
   })
 })
 
