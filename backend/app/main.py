@@ -57,6 +57,8 @@ REFRESH_COOKIE = "refresh_token"
 MAX_TRANSACTIONS_PER_USER = 20_000
 MAX_BUDGETS_PER_USER = 100
 MAX_ACCOUNTS_PER_USER = 50
+MAX_PAYBACKS_PER_USER = 20_000
+MAX_PAYBACKS_PER_REQUEST = 50
 
 # How long a just-rotated refresh token still works, for tabs refreshing at once.
 REFRESH_REUSE_GRACE = timedelta(seconds=30)
@@ -575,15 +577,46 @@ _ALLOWED_FC_FIELDS = ("display_name", "merchant_pattern", "monthly_amount")
 _DUPLICATE_TXN = "A transaction with this date, merchant, and amount already exists."
 
 
-def _txn_out(r: dict) -> dict:
+def _payback_out(r: dict) -> dict:
+    return {
+        "id": r["id"],
+        "amount": float(r["amount"]),
+        "date": r["date"],
+        "from_name": r["from_name"],
+    }
+
+
+def _txn_out(r: dict, paybacks: list[dict] | None = None) -> dict:
+    paybacks = paybacks or []
+    paid_back = sum((p["amount"] for p in paybacks), Decimal(0))
     return {
         "id": r["id"],
         "date": r["date"],
         "merchant": r["merchant"],
         "amount": float(r["amount"]),
+        "net_amount": float(r["amount"] - paid_back),
         "category": r["category"],
         "account_id": r["account_id"],
+        "paybacks": [_payback_out(p) for p in paybacks],
     }
+
+
+_PAYBACK_COLS = "id, transaction_id, amount, date, from_name"
+
+
+def _paybacks_by_txn(
+    cur, user_id: int, txn_id: int | None = None
+) -> dict[int, list[dict]]:
+    sql = f"SELECT {_PAYBACK_COLS} FROM paybacks WHERE user_id = %s"
+    params: list[int] = [user_id]
+    if txn_id is not None:
+        sql += " AND transaction_id = %s"
+        params.append(txn_id)
+    cur.execute(sql + " ORDER BY date, id", params)
+    grouped: dict[int, list[dict]] = {}
+    for p in cur.fetchall():
+        grouped.setdefault(p["transaction_id"], []).append(p)
+    return grouped
 
 
 def _require_own_account(cur, account_id: int, user_id: int) -> None:
@@ -602,7 +635,8 @@ def get_transactions(user_id: int = Depends(get_current_user)):
             (user_id,),
         )
         rows = cur.fetchall()
-    return [_txn_out(r) for r in rows]
+        paybacks = _paybacks_by_txn(cur, user_id)
+    return [_txn_out(r, paybacks.get(r["id"])) for r in rows]
 
 
 @app.post("/transactions", status_code=status.HTTP_200_OK)
@@ -652,11 +686,14 @@ def update_transaction(
                 values,
             )
             row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Transaction not found.")
+            paybacks = _paybacks_by_txn(cur, user_id, txn_id).get(txn_id, [])
+            if sum((p["amount"] for p in paybacks), Decimal(0)) > row["amount"]:
+                raise HTTPException(status_code=400, detail=_PAYBACK_TOO_BIG)
     except psycopg2.errors.UniqueViolation:
         raise HTTPException(status_code=409, detail=_DUPLICATE_TXN)
-    if not row:
-        raise HTTPException(status_code=404, detail="Transaction not found.")
-    return _txn_out(row)
+    return _txn_out(row, paybacks)
 
 
 @app.delete("/transactions/{txn_id}")
@@ -669,6 +706,72 @@ def delete_transaction(txn_id: DbId, user_id: int = Depends(get_current_user)):
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Transaction not found.")
     return {"deleted": txn_id}
+
+
+# ── Paybacks ─────────────────────────────────────────────────────────────────
+
+_PAYBACK_TOO_BIG = "Paybacks can't add up to more than the purchase."
+PersonLabel = _text(100)
+
+
+class PaybackIn(StrictModel):
+    amount: Money
+    date: IsoDate
+    from_name: PersonLabel | None = None
+
+
+class PaybacksIn(StrictModel):
+    items: Annotated[
+        list[PaybackIn], Field(min_length=1, max_length=MAX_PAYBACKS_PER_REQUEST)
+    ]
+
+
+@app.post("/transactions/{txn_id}/paybacks", status_code=status.HTTP_201_CREATED)
+def add_paybacks(
+    txn_id: DbId, body: PaybacksIn, user_id: int = Depends(get_current_user)
+):
+    """Adds every item or none, so a split is never half-recorded."""
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, date, merchant, amount, category, account_id FROM transactions "
+            "WHERE id = %s AND user_id = %s FOR UPDATE",
+            (txn_id, user_id),
+        )
+        txn = cur.fetchone()
+        if not txn:
+            raise HTTPException(status_code=404, detail="Transaction not found.")
+        cur.execute("SELECT count(*) AS n FROM paybacks WHERE user_id = %s", (user_id,))
+        if cur.fetchone()["n"] + len(body.items) > MAX_PAYBACKS_PER_USER:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Payback limit reached ({MAX_PAYBACKS_PER_USER}).",
+            )
+        existing = _paybacks_by_txn(cur, user_id, txn_id).get(txn_id, [])
+        total = sum((p["amount"] for p in existing), Decimal(0)) + sum(
+            (i.amount for i in body.items), Decimal(0)
+        )
+        if total > txn["amount"]:
+            raise HTTPException(status_code=400, detail=_PAYBACK_TOO_BIG)
+        for item in body.items:
+            cur.execute(
+                "INSERT INTO paybacks (user_id, transaction_id, amount, date, from_name) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (user_id, txn_id, item.amount, item.date, item.from_name),
+            )
+        paybacks = _paybacks_by_txn(cur, user_id, txn_id).get(txn_id, [])
+    return _txn_out(txn, paybacks)
+
+
+@app.delete("/paybacks/{payback_id}")
+def delete_payback(payback_id: DbId, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM paybacks WHERE id = %s AND user_id = %s RETURNING id",
+            (payback_id, user_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Payback not found.")
+    return {"deleted": payback_id}
 
 
 # ── Cards ─────────────────────────────────────────────────────────────────────

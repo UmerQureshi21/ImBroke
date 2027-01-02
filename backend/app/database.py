@@ -219,6 +219,19 @@ _MIGRATIONS = [
     ALTER TABLE transactions ADD COLUMN IF NOT EXISTS account_id INTEGER
         REFERENCES accounts(id) ON DELETE SET NULL;
     """,
+    # 17: paybacks (friends repaying part of a purchase); net = amount - paybacks
+    """
+    CREATE TABLE IF NOT EXISTS paybacks (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+        amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+        date TEXT NOT NULL,
+        from_name TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_paybacks_transaction_id ON paybacks(transaction_id);
+    """,
 ]
 
 
