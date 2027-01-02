@@ -17,7 +17,7 @@ interface Props {
 interface EditDraft {
   date: string
   merchant: string
-  amount: number
+  amount: string
   category: string
   account_id: number | null
 }
@@ -31,7 +31,9 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
   const [savingId, setSavingId] = useState<number | null>(null)
   const [error, setError] = useState('')
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (t: Transaction) => {
+    if (!window.confirm(`Delete ${t.merchant} ($${t.amount.toFixed(2)}) on ${t.date}?`)) return
+    const id = t.id
     setDeletingId(id)
     setError('')
     try {
@@ -52,7 +54,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
     try {
       const res = await apiFetch(`/transactions/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify(editDraft),
+        body: JSON.stringify({ ...editDraft, amount: Number(editDraft.amount) }),
       })
       ok = res.ok
       if (!ok) setError(await errorMessage(res))
@@ -70,7 +72,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
 
   const openEdit = (t: Transaction) => {
     setEditingId(t.id)
-    setEditDraft({ date: t.date, merchant: t.merchant, amount: t.amount, category: t.category, account_id: t.account_id })
+    setEditDraft({ date: t.date, merchant: t.merchant, amount: t.amount.toFixed(2), category: t.category, account_id: t.account_id })
   }
 
   const cancelEdit = () => {
@@ -78,7 +80,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
     setEditDraft(null)
   }
 
-  const inputCls = 'text-xs border border-gray-200 rounded-md px-2 py-1.5 focus:outline-none focus:border-green-400 bg-surface text-gray-700'
+  const inputCls = 'text-sm sm:text-xs border border-gray-200 rounded-md px-2 py-2 sm:py-1.5 min-w-0 focus:outline-none focus:border-green-400 bg-surface text-gray-700'
 
   return (
     <div
@@ -89,7 +91,12 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
       }`}
       onClick={onToggle}
     >
-      <div className="flex justify-between items-center">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={e => { e.stopPropagation(); onToggle() }}
+        className="w-full flex justify-between items-center text-left cursor-pointer"
+      >
         <span className="font-light text-[0.95rem] text-gray-900">{category}</span>
         <div className="flex items-center gap-2.5">
           <span className="font-normal text-[1.1rem] text-green-600">${summary.total.toFixed(2)}</span>
@@ -101,7 +108,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
             ›
           </span>
         </div>
-      </div>
+      </button>
 
       <div className="mt-1 text-xs text-gray-400">
         {summary.count} transaction{summary.count !== 1 ? 's' : ''}
@@ -134,7 +141,7 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
         className="grid transition-[grid-template-rows] duration-300 ease-in-out"
         style={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}
       >
-        <ul className="overflow-hidden">
+        <ul className="overflow-hidden cursor-default" inert={!expanded} onClick={e => e.stopPropagation()}>
           <div className="mt-4 pt-3 border-t border-gray-100">
             {error && <p role="alert" className="text-xs text-red-600 font-light mb-2">{error}</p>}
             {[...summary.transactions]
@@ -146,34 +153,38 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                     className="py-2 px-3 my-1 border border-green-300 rounded-lg bg-green-50/20"
                     onClick={e => e.stopPropagation()}
                   >
-                    <div className="flex gap-2 mb-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-[8.5rem_1fr_6rem] gap-2 mb-2">
                       <input
                         type="date"
+                        aria-label="Date"
                         value={editDraft.date}
                         onChange={e => setEditDraft({ ...editDraft, date: e.target.value })}
-                        className={`${inputCls} w-34`}
+                        className={inputCls}
                       />
                       <input
                         type="text"
+                        aria-label="Merchant"
                         value={editDraft.merchant}
                         onChange={e => setEditDraft({ ...editDraft, merchant: e.target.value })}
                         placeholder="Merchant"
-                        className={`${inputCls} flex-1 min-w-0`}
+                        className={`${inputCls} col-span-2 sm:col-span-1 row-start-2 sm:row-start-auto`}
                       />
                       <input
                         type="number"
+                        aria-label="Amount"
                         step="0.01"
                         min="0.01"
                         value={editDraft.amount}
-                        onChange={e => setEditDraft({ ...editDraft, amount: parseFloat(e.target.value) || 0 })}
-                        className={`${inputCls} w-20`}
+                        onChange={e => setEditDraft({ ...editDraft, amount: e.target.value })}
+                        className={inputCls}
                       />
                     </div>
-                    <div className="flex gap-2 items-center">
+                    <div className="grid grid-cols-2 sm:flex gap-2 items-center">
                       <select
+                        aria-label="Category"
                         value={editDraft.category}
                         onChange={e => setEditDraft({ ...editDraft, category: e.target.value })}
-                        className={`${inputCls} flex-1`}
+                        className={`${inputCls} sm:flex-1`}
                       >
                         {categories.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
@@ -182,24 +193,26 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                         value={editDraft.account_id ?? ''}
                         disabled={editDraft.account_id === null && accounts.length === 0}
                         onChange={e => setEditDraft({ ...editDraft, account_id: e.target.value ? Number(e.target.value) : null })}
-                        className={`${inputCls} flex-1`}
+                        className={`${inputCls} sm:flex-1`}
                       >
                         {editDraft.account_id === null && <option value="">No card</option>}
                         {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                       </select>
-                      <button
-                        onClick={() => handleEditSave(t.id)}
-                        disabled={savingId === t.id}
-                        className="text-green-600 hover:text-green-700 text-xs px-2.5 py-1.5 rounded-md hover:bg-green-100 disabled:opacity-40 cursor-pointer font-normal transition-colors"
-                      >
-                        {savingId === t.id ? '…' : 'Save'}
-                      </button>
-                      <button
-                        onClick={cancelEdit}
-                        className="text-gray-400 hover:text-gray-600 text-xs px-2.5 py-1.5 rounded-md hover:bg-gray-100 cursor-pointer transition-colors"
-                      >
-                        Cancel
-                      </button>
+                      <div className="col-span-2 flex justify-end gap-2">
+                        <button
+                          onClick={cancelEdit}
+                          className="text-gray-500 hover:text-gray-700 text-sm sm:text-xs px-3 py-2 sm:py-1.5 rounded-md hover:bg-gray-100 cursor-pointer transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => handleEditSave(t.id)}
+                          disabled={savingId === t.id}
+                          className="bg-green-600 text-white hover:bg-green-700 text-sm sm:text-xs px-4 py-2 sm:py-1.5 rounded-md disabled:opacity-40 cursor-pointer font-normal transition-colors"
+                        >
+                          {savingId === t.id ? 'Saving…' : 'Save'}
+                        </button>
+                      </div>
                     </div>
                   </li>
                 ) : (
@@ -217,18 +230,18 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                     <span className="text-gray-900 text-sm font-light text-right">${t.amount.toFixed(2)}</span>
 
                     <button
-                      onClick={e => { e.stopPropagation(); openEdit(t) }}
+                      onClick={() => openEdit(t)}
                       title="Edit transaction"
-                      className="text-gray-300 hover:text-green-600 transition-colors text-xs px-1.5 py-1 rounded hover:bg-green-50 cursor-pointer"
+                      className="text-gray-400 hover:text-green-600 transition-colors text-sm px-2.5 py-2 rounded hover:bg-green-50 cursor-pointer"
                     >
                       ✎
                     </button>
 
                     <button
-                      onClick={e => { e.stopPropagation(); handleDelete(t.id) }}
+                      onClick={() => handleDelete(t)}
                       disabled={deletingId === t.id}
                       title="Delete transaction"
-                      className="text-gray-200 hover:text-red-500 transition-colors text-xs px-1.5 py-1 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
+                      className="text-gray-400 hover:text-red-500 transition-colors text-sm px-2.5 py-2 rounded hover:bg-red-50 disabled:opacity-40 cursor-pointer"
                     >
                       ✕
                     </button>

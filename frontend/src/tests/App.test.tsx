@@ -174,6 +174,46 @@ describe('CategorySettings', () => {
   })
 })
 
+describe('transaction rows', () => {
+  const routes = {
+    ...baseRoutes,
+    'GET /transactions': { body: [{ id: 9, date: '2026-06-15', merchant: 'Coffee', amount: 22.6, category: 'Dining Out', account_id: null }] },
+    'DELETE /transactions/9': { body: { deleted: 9 } },
+  }
+
+  it('opens a category from a keyboard-reachable button', async () => {
+    mockApi(routes)
+    renderApp()
+    const header = await screen.findByRole('button', { name: /Dining Out/ })
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTitle('Edit transaction').closest('ul')).toHaveAttribute('inert')
+    await userEvent.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTitle('Edit transaction').closest('ul')).not.toHaveAttribute('inert')
+  })
+
+  it('shows the amount to two decimals when editing', async () => {
+    mockApi(routes)
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: /Dining Out/ }))
+    await userEvent.click(screen.getByTitle('Edit transaction'))
+    expect(screen.getByLabelText('Amount')).toHaveValue(22.6)
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('22.60')
+  })
+
+  it('deletes a transaction only after confirming', async () => {
+    const { calls } = mockApi(routes)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: /Dining Out/ }))
+    await userEvent.click(screen.getByTitle('Delete transaction'))
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false)
+    await userEvent.click(screen.getByTitle('Delete transaction'))
+    await waitFor(() => expect(calls.some(c => c.method === 'DELETE' && c.path === '/transactions/9')).toBe(true))
+    expect(confirm).toHaveBeenCalledWith('Delete Coffee ($22.60) on 2026-06-15?')
+  })
+})
+
 describe('CategorySettings budgets and deletes', () => {
   it('saves a budget only when Save is pressed, then confirms it', async () => {
     const { calls } = mockApi({ ...baseRoutes, 'GET /transactions': { body: [] }, 'POST /budgets': { body: {} } })
