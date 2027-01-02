@@ -175,7 +175,7 @@ def test_patch_returns_updated_row(client, alice):
         json={"category": "Shopping", "amount": 5},
         headers=alice,
     )
-    assert r.json() == {**t, "category": "Shopping", "amount": 5.0}
+    assert r.json() == {**t, "category": "Shopping", "amount": 5.0, "net_amount": 5.0}
 
 
 # ── Auth input ──────────────────────────────────────────────────────────────
