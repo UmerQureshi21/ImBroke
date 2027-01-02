@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import type { Transaction } from '../types'
+import { formatMoney } from '../money'
 
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
 const POPOVER_W = 280
@@ -159,13 +160,13 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
               <li key={t.id} className="grid grid-cols-[auto_1fr_auto] gap-2 items-center">
                 <span className="text-gray-400 text-[0.7rem] whitespace-nowrap">{t.category}</span>
                 <span className="text-gray-700 text-[0.8rem] font-light truncate">{t.merchant}</span>
-                <span className="text-gray-900 text-[0.8rem] font-light">${t.amount.toFixed(2)}</span>
+                <span className="text-gray-900 text-[0.8rem] font-light">{formatMoney(t.amount)}</span>
               </li>
             ))}
           </ul>
 
           <div className="mt-2.5 pt-2 border-t border-gray-100 text-[0.82rem] font-normal text-green-600 text-right">
-            Total: ${byDate[selectedDate].reduce((s, t) => s + t.amount, 0).toFixed(2)}
+            Total: {formatMoney(byDate[selectedDate].reduce((s, t) => s + t.amount, 0))}
           </div>
         </div>
       )}

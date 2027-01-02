@@ -8,12 +8,15 @@ interface Props {
   onSave: () => void
 }
 
+function today(): string {
+  return new Date().toLocaleDateString('en-CA')
+}
+
 export default function ManualEntry({ categories, accounts, onSave }: Props) {
-  const [date, setDate] = useState('')
+  const [date, setDate] = useState(today)
   const [merchant, setMerchant] = useState('')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(categories[0] ?? '')
-  // Kept after each add: consecutive entries usually come off the same card.
   const [accountId, setAccountId] = useState('')
 
   useEffect(() => {
@@ -21,6 +24,12 @@ export default function ManualEntry({ categories, accounts, onSave }: Props) {
   }, [categories, category])
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
+
+  useEffect(() => {
+    if (!message || message.error) return
+    const timer = setTimeout(() => setMessage(null), 3000)
+    return () => clearTimeout(timer)
+  }, [message])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -38,7 +47,7 @@ export default function ManualEntry({ categories, accounts, onSave }: Props) {
         }),
       })
       if (!res.ok) throw new Error(await errorMessage(res))
-      setDate('')
+      // Date and card stay: entries are usually added in runs from one statement.
       setMerchant('')
       setAmount('')
       setCategory(categories[0] ?? '')
@@ -124,7 +133,7 @@ export default function ManualEntry({ categories, accounts, onSave }: Props) {
           </button>
         </div>
         {message && (
-          <p className={`text-xs font-light ${message.error ? 'text-red-600' : 'text-green-600'}`}>
+          <p role={message.error ? 'alert' : 'status'} className={`text-xs font-light ${message.error ? 'text-red-600' : 'text-green-600'}`}>
             {message.text}
           </p>
         )}
