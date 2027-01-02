@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CategorySummary } from '../types'
+import type { Account, CategorySummary, Transaction } from '../types'
 import { apiFetch, errorMessage } from '../api'
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
   spillover?: number
   expanded: boolean
   categories: string[]
+  accounts: Account[]
   onToggle: () => void
   onUpdate: () => void
 }
@@ -18,9 +19,10 @@ interface EditDraft {
   merchant: string
   amount: number
   category: string
+  account_id: number | null
 }
 
-export default function CategoryCard({ category, summary, budget, spillover = 0, expanded, categories, onToggle, onUpdate }: Props) {
+export default function CategoryCard({ category, summary, budget, spillover = 0, expanded, categories, accounts, onToggle, onUpdate }: Props) {
   const effective = summary.total + spillover
   const pct = budget ? effective / budget : 0
   const [deletingId, setDeletingId] = useState<number | null>(null)
@@ -64,9 +66,11 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
     onUpdate()
   }
 
-  const openEdit = (t: { id: number; date: string; merchant: string; amount: number; category: string }) => {
+  const cardName = (id: number | null) => accounts.find(a => a.id === id)?.name
+
+  const openEdit = (t: Transaction) => {
     setEditingId(t.id)
-    setEditDraft({ date: t.date, merchant: t.merchant, amount: t.amount, category: t.category })
+    setEditDraft({ date: t.date, merchant: t.merchant, amount: t.amount, category: t.category, account_id: t.account_id })
   }
 
   const cancelEdit = () => {
@@ -173,6 +177,16 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                       >
                         {categories.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
+                      <select
+                        aria-label="Card"
+                        value={editDraft.account_id ?? ''}
+                        disabled={editDraft.account_id === null && accounts.length === 0}
+                        onChange={e => setEditDraft({ ...editDraft, account_id: e.target.value ? Number(e.target.value) : null })}
+                        className={`${inputCls} flex-1`}
+                      >
+                        {editDraft.account_id === null && <option value="">No card</option>}
+                        {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
                       <button
                         onClick={() => handleEditSave(t.id)}
                         disabled={savingId === t.id}
@@ -194,7 +208,12 @@ export default function CategoryCard({ category, summary, budget, spillover = 0,
                     className="grid grid-cols-[80px_1fr_auto_auto_auto] sm:grid-cols-[110px_1fr_auto_auto_auto] gap-2 items-center py-1"
                   >
                     <span className="text-gray-400 text-[0.65rem] sm:text-[0.72rem]">{t.date}</span>
-                    <span className="text-gray-700 text-sm font-light truncate">{t.merchant}</span>
+                    <span className="min-w-0 truncate">
+                      <span className="text-gray-700 text-sm font-light">{t.merchant}</span>
+                      {cardName(t.account_id) && (
+                        <span className="ml-2 text-[0.65rem] text-gray-400">{cardName(t.account_id)}</span>
+                      )}
+                    </span>
                     <span className="text-gray-900 text-sm font-light text-right">${t.amount.toFixed(2)}</span>
 
                     <button

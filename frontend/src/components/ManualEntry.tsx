@@ -1,16 +1,20 @@
 import { useState, useEffect } from 'react'
 import { apiFetch, errorMessage } from '../api'
+import type { Account } from '../types'
 
 interface Props {
   categories: string[]
+  accounts: Account[]
   onSave: () => void
 }
 
-export default function ManualEntry({ categories, onSave }: Props) {
+export default function ManualEntry({ categories, accounts, onSave }: Props) {
   const [date, setDate] = useState('')
   const [merchant, setMerchant] = useState('')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(categories[0] ?? '')
+  // Kept after each add: consecutive entries usually come off the same card.
+  const [accountId, setAccountId] = useState('')
 
   useEffect(() => {
     if (category === '' && categories.length > 0) setCategory(categories[0])
@@ -25,7 +29,13 @@ export default function ManualEntry({ categories, onSave }: Props) {
     try {
       const res = await apiFetch('/transactions', {
         method: 'POST',
-        body: JSON.stringify({ date, merchant, amount: parseFloat(amount), category }),
+        body: JSON.stringify({
+          date,
+          merchant,
+          amount: parseFloat(amount),
+          category,
+          ...(accountId ? { account_id: Number(accountId) } : {}),
+        }),
       })
       if (!res.ok) throw new Error(await errorMessage(res))
       setDate('')
@@ -48,7 +58,7 @@ export default function ManualEntry({ categories, onSave }: Props) {
     <section className="bg-surface border border-gray-200 rounded-xl p-5 mb-4">
       <h2 className="text-sm font-normal text-gray-700 mb-4">Add a transaction</h2>
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1.5fr_auto] gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_0.8fr_1.2fr_1.2fr_auto] gap-3 items-end">
           <div>
             <label className="block text-xs text-gray-500 mb-1">Date</label>
             <input
@@ -91,6 +101,18 @@ export default function ManualEntry({ categories, onSave }: Props) {
               className={selectClass}
             >
               {categories.map(c => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="manual-card" className="block text-xs text-gray-500 mb-1">Card</label>
+            <select
+              id="manual-card"
+              value={accountId}
+              onChange={e => setAccountId(e.target.value)}
+              className={selectClass}
+            >
+              <option value="">No card</option>
+              {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
           <button

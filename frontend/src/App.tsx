@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
-import type { Transaction, CategorySummary } from './types'
+import type { Transaction, CategorySummary, Account } from './types'
 import { fetchJson, LOAD_ERROR_MESSAGE } from './api'
 import { useAuth } from './context/AuthContext'
 import SummaryCards from './components/SummaryCards'
 import CategoryCard from './components/CategoryCard'
 import CategorySettings from './components/CategorySettings'
+import CardSettings from './components/CardSettings'
 import Calendar from './components/Calendar'
 import ManualEntry from './components/ManualEntry'
 import MonthNav from './components/MonthNav'
@@ -17,6 +18,7 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [budgets, setBudgets] = useState<Record<string, number>>({})
   const [categories, setCategories] = useState<string[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState('')
@@ -46,6 +48,8 @@ export default function App() {
 
   const fetchCategories = () => load<string[]>('/categories', Array.isArray, setCategories)
 
+  const fetchAccounts = () => load<Account[]>('/accounts', Array.isArray, setAccounts)
+
   const refreshSettings = () => { fetchCategories(); fetchBudgets() }
 
   const loadAll = () => {
@@ -53,6 +57,7 @@ export default function App() {
     fetchTransactions()
     fetchBudgets()
     fetchCategories()
+    fetchAccounts()
   }
 
   useEffect(() => {
@@ -139,7 +144,8 @@ export default function App() {
       )}
 
       <CategorySettings categories={categories} budgets={budgets} categoryColors={categoryColorMap} onColorChange={setColor} onRefresh={refreshSettings} />
-      <ManualEntry categories={categories} onSave={fetchTransactions} />
+      <CardSettings accounts={accounts} onRefresh={() => { fetchAccounts(); fetchTransactions() }} />
+      <ManualEntry categories={categories} accounts={accounts} onSave={fetchTransactions} />
 
       {transactions.length > 0 && (
         <>
@@ -188,6 +194,7 @@ export default function App() {
                         spillover={spillovers[category] ?? 0}
                         expanded={expandedCategory === category}
                         categories={categories}
+                        accounts={accounts}
                         onToggle={() => setExpandedCategory(expandedCategory === category ? null : category)}
                         onUpdate={fetchTransactions}
                       />

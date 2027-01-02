@@ -4,6 +4,15 @@ export interface Transaction {
   merchant: string
   amount: number
   category: string
+  account_id: number | null
+}
+
+export type AccountKind = 'credit' | 'debit'
+
+export interface Account {
+  id: number
+  name: string
+  kind: AccountKind
 }
 
 export interface CategorySummary {
