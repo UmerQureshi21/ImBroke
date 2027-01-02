@@ -109,7 +109,7 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
             const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
             const txns = byDate[dateStr]
             const hasTxns = !!txns
-            const dayTotal = txns?.reduce((s, t) => s + t.amount, 0) ?? 0
+            const dayTotal = txns?.reduce((s, t) => s + t.net_amount, 0) ?? 0
             const isOver = hasTxns && dayTotal >= threshold
             const isSelected = selectedDate === dateStr
 
@@ -160,13 +160,13 @@ export default function Calendar({ byDate, defaultMonth, defaultYear }: Props) {
               <li key={t.id} className="grid grid-cols-[auto_1fr_auto] gap-2 items-center">
                 <span className="text-gray-400 text-[0.7rem] whitespace-nowrap">{t.category}</span>
                 <span className="text-gray-700 text-[0.8rem] font-light truncate">{t.merchant}</span>
-                <span className="text-gray-900 text-[0.8rem] font-light">{formatMoney(t.amount)}</span>
+                <span className="text-gray-900 text-[0.8rem] font-light">{formatMoney(t.net_amount)}</span>
               </li>
             ))}
           </ul>
 
           <div className="mt-2.5 pt-2 border-t border-gray-100 text-[0.82rem] font-normal text-green-600 text-right">
-            Total: {formatMoney(byDate[selectedDate].reduce((s, t) => s + t.amount, 0))}
+            Total: {formatMoney(byDate[selectedDate].reduce((s, t) => s + t.net_amount, 0))}
           </div>
         </div>
       )}

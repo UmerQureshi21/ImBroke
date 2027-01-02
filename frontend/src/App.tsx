@@ -87,7 +87,7 @@ export default function App() {
   const groups = groupTransactions(filtered, groupBy, accounts)
   const byCategoryView = groupBy === 'category'
 
-  const totalSpend = filtered.reduce((sum, t) => sum + t.amount, 0)
+  const totalSpend = filtered.reduce((sum, t) => sum + t.net_amount, 0)
 
   const spillovers: Record<string, number> = {}
   if (selectedMonth) {
@@ -97,7 +97,7 @@ export default function App() {
       for (const month of priorMonths) {
         const spent = transactions
           .filter(t => t.date.startsWith(month) && t.category === category)
-          .reduce((sum, t) => sum + t.amount, 0)
+          .reduce((sum, t) => sum + t.net_amount, 0)
         carry = Math.max(0, spent + carry - budgets[category])
       }
       spillovers[category] = carry

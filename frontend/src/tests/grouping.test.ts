@@ -8,7 +8,7 @@ const accounts: Account[] = [
 ]
 
 function txn(over: Partial<Transaction>): Transaction {
-  return { id: 1, date: '2026-12-01', merchant: 'Shop', amount: 10, category: 'Other', account_id: null, ...over }
+  return { id: 1, date: '2026-12-01', merchant: 'Shop', amount: 10, net_amount: 10, category: 'Other', account_id: null, paybacks: [], ...over }
 }
 
 describe('merchantGroup', () => {
@@ -47,9 +47,14 @@ describe('groupKey', () => {
 })
 
 describe('groupTransactions', () => {
+  it('totals each group by what was really spent, after paybacks', () => {
+    const groups = groupTransactions([txn({ amount: 100, net_amount: 25 }), txn({ id: 2, amount: 10, net_amount: 10 })], 'category', accounts)
+    expect(groups.Other.total).toBe(35)
+  })
+
   it('totals and counts each group', () => {
     const groups = groupTransactions(
-      [txn({ id: 1, account_id: 1, amount: 5 }), txn({ id: 2, account_id: 1, amount: 2.5 }), txn({ id: 3, account_id: 2 })],
+      [txn({ id: 1, account_id: 1, net_amount: 5 }), txn({ id: 2, account_id: 1, net_amount: 2.5 }), txn({ id: 3, account_id: 2 })],
       'card',
       accounts,
     )
