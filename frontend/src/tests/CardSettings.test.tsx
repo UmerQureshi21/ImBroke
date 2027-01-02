@@ -21,12 +21,11 @@ describe('CardSettings', () => {
     expect(calls[0].body).toEqual({ name: 'TD Debit', kind: 'debit' })
   })
 
-  it('disables Save until the card is changed', async () => {
+  it('shows Save only after the card is changed', async () => {
     render(<CardSettings accounts={[amex]} onRefresh={vi.fn()} />)
-    const save = screen.getByRole('button', { name: 'Save' })
-    expect(save).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     await userEvent.type(screen.getByLabelText('Card name'), ' Card')
-    expect(save).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 
   it('saves a rename and confirms it', async () => {
@@ -36,7 +35,7 @@ describe('CardSettings', () => {
     await userEvent.clear(screen.getByLabelText('Card name'))
     await userEvent.type(screen.getByLabelText('Card name'), 'Cobalt')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeInTheDocument()
+    expect(await screen.findByText('Saved ✓')).toBeInTheDocument()
     expect(calls[0].body).toEqual({ name: 'Cobalt', kind: 'credit' })
     expect(onRefresh).toHaveBeenCalledOnce()
   })

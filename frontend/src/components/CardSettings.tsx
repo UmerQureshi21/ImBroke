@@ -101,26 +101,27 @@ export default function CardSettings({ accounts, onRefresh }: Props) {
               {accounts.map(a => {
                 const d = drafts[a.id] ?? { name: a.name, kind: a.kind }
                 return (
-                  <div key={a.id} className="grid grid-cols-[1fr_96px_auto_auto] sm:grid-cols-[1fr_110px_auto_auto] gap-2 items-center">
+                  <div key={a.id} className="flex items-center gap-2">
                     <input
                       aria-label="Card name"
                       value={d.name}
                       onChange={e => setDrafts(p => ({ ...p, [a.id]: { ...d, name: e.target.value } }))}
                       onKeyDown={e => e.key === 'Enter' && isChanged(a) && save(a)}
-                      className={`${inputClass} min-w-0`}
+                      className={`${inputClass} flex-1 min-w-0`}
                     />
                     <select
                       aria-label="Card type"
                       value={d.kind}
                       onChange={e => setDrafts(p => ({ ...p, [a.id]: { ...d, kind: e.target.value as AccountKind } }))}
-                      className={inputClass}
+                      className={`${inputClass} w-24 sm:w-28 shrink-0`}
                     >
                       <option value="credit">{KIND_LABEL.credit}</option>
                       <option value="debit">{KIND_LABEL.debit}</option>
                     </select>
-                    <button onClick={() => save(a)} disabled={!isChanged(a)} className={buttonClass}>
-                      {savedId === a.id ? 'Saved ✓' : 'Save'}
-                    </button>
+                    {savedId === a.id && <span className="text-xs text-[var(--brand-600)] whitespace-nowrap">Saved ✓</span>}
+                    {isChanged(a) && (
+                      <button onClick={() => save(a)} className={buttonClass}>Save</button>
+                    )}
                     <button
                       onClick={() => remove(a)}
                       className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none cursor-pointer px-2 py-2"
